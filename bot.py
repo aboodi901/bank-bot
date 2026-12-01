@@ -4,7 +4,8 @@ import sqlite3
 import random
 import string
 
-TOKEN = "حط توكنك هنا"
+import os
+TOKEN = os.getenv("DISCORD_TOKEN")
 ROLE_VIP_ID = 123456789
 
 intents = discord.Intents.default()
