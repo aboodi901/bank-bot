@@ -63,7 +63,8 @@ class IdentityMenuView(discord.ui.View):
         emb = discord.Embed(title=f"🪪 هوية {ch['name']}", color=0x111111)
         emb.add_field(name="الاسم", value=ch["name"], inline=True)
         emb.add_field(name="العمر", value=str(ch["age"]), inline=True)
-        emb.add_field(name="الوظيفة", value=ch.get("job", "مواطن"), inline=True)
+        emb.add_field(name="مكان الولادة", value=ch.get("birth", "غير محدد"), inline=True)
+        emb.add_field(name="رقم الهوية", value=ch.get("id_number", "غير محدد"), inline=True)
         emb.add_field(name="الشخصية", value=f"شخصية {slot}", inline=True)
         emb.add_field(name="الكاش", value=money(ch.get("cash", 0)), inline=True)
         emb.add_field(name="البنك", value=bank_txt, inline=False)
@@ -104,14 +105,15 @@ class CharacterSelectView(discord.ui.View):
 class CreateIdentityModal(discord.ui.Modal, title="انشاء هوية جديدة"):
     def __init__(self, slot):
         super().__init__(); self.slot = slot
-        self.name_input = discord.ui.TextInput(label="اسم الشخصية", placeholder="مثال: فلان الفلاني", required=True, max_length=30)
+        self.name_input = discord.ui.TextInput(label="الاسم", placeholder="مثال: عبدالله الثقفي", required=True, max_length=30)
         self.age_input = discord.ui.TextInput(label="العمر", placeholder="مثال: 25", required=True, max_length=3)
-        self.job_input = discord.ui.TextInput(label="الوظيفة", placeholder="مثال: مواطن / شرطي / تاجر", required=False, max_length=30)
-        self.add_item(self.name_input); self.add_item(self.age_input); self.add_item(self.job_input)
+        self.birth_input = discord.ui.TextInput(label="مكان الولادة", placeholder="مثال: جدة / الرياض / مكة", required=True, max_length=30)
+        self.id_input = discord.ui.TextInput(label="رقم الهوية", placeholder="مثال: 1234567890", required=True, max_length=20)
+        self.add_item(self.name_input); self.add_item(self.age_input); self.add_item(self.birth_input); self.add_item(self.id_input)
     async def on_submit(self, interaction):
         d = load_data(); uid = str(interaction.user.id)
         chars = d["identities"].get(uid, []); chars = [c for c in chars if c["slot"] != self.slot]
-        chars.append({"slot": self.slot, "name": self.name_input.value.strip(), "age": self.age_input.value.strip(), "job": self.job_input.value.strip() or "مواطن", "cash": 1000, "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+        chars.append({"slot": self.slot, "name": self.name_input.value.strip(), "age": self.age_input.value.strip(), "birth": self.birth_input.value.strip(), "id_number": self.id_input.value.strip(), "job": "مواطن", "cash": 1000, "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
         d["identities"][uid] = chars; d["active"][uid] = self.slot; save_data(d)
         await interaction.response.send_message(f"✅ تم انشاء **شخصية {self.slot} - {self.name_input.value}**\n💵 جاك 1,000 $ كاش بداية\nالحين صرت تلعب فيها. روح انشئ حساب بنكي لها من قائمة البنك.", ephemeral=True)
 
@@ -362,14 +364,16 @@ async def my_balance(ctx):
 
 
 # ---------- أوامر سلاش / ----------
-@bot.tree.command(name="setup", description="ارسال قائمتي الهويات والبنك")
+@bot.tree.command(name="setup", description="نشر قائمتي الهويات والبنك للكل في الروم")
 async def slash_setup(interaction: discord.Interaction):
     if not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message("❌ هذا الامر بس للأدمن.", ephemeral=True); return
-    emb1 = discord.Embed(title="🪪 نظام الهويات - BLACK CITY", description="**عرض هويتي** - تشوف هويتك الحالية\n**انشاء هوية** - تنشئ شخصية جديدة\n**اعادة الاختيار** - تبدل بين شخصياتك", color=0x111111)
-    await interaction.response.send_message(embed=emb1, view=IdentityMenuView())
-    emb2 = discord.Embed(title="🏦 نظام البنك - BLACK CITY", description="البنك مربوط بالهوية!\nكل شخصية لها حساب وفلوس لحالها.", color=0x111111)
-    await interaction.followup.send(embed=emb2, view=BankMenuView())
+    # رد مخفي لك انت بس، والقوائم تنرسل للكل في الروم
+    await interaction.response.send_message("✅ تم نشر القوائم للكل في هذا الروم.", ephemeral=True)
+    emb1 = discord.Embed(title="🪪 نظام الهويات - BLACK CITY", description="**الكل يقدر ينشئ هويته من هنا - ما يحتاج تكتب امر**\n\n**عرض هويتي** - تشوف هويتك الحالية\n**انشاء هوية** - تنشئ شخصية جديدة\n**اعادة الاختيار** - تبدل بين شخصياتك", color=0x111111)
+    await interaction.channel.send(embed=emb1, view=IdentityMenuView())
+    emb2 = discord.Embed(title="🏦 نظام البنك - BLACK CITY", description="**الكل يقدر يستخدم البنك من هنا - ما يحتاج تكتب امر**\n\nالبنك مربوط بالهوية!\nكل شخصية لها حساب وفلوس لحالها.\n\n**انشاء حساب بنكي** - اختر اي شخصية تربط فيها الحساب\n**عرض حسابي** - رصيد الشخصية اللي تلعب فيها الحين\n**تحويل** - حول بالـ IBAN\n**ايداع / سحب** - بين الكاش والبنك", color=0x111111)
+    await interaction.channel.send(embed=emb2, view=BankMenuView())
 
 @bot.tree.command(name="identity", description="قائمة الهويات")
 async def slash_identity(interaction: discord.Interaction):
@@ -399,7 +403,47 @@ async def slash_citybank(interaction: discord.Interaction):
     emb = discord.Embed(title="🏛️ تحكم بنك المدينة - BLACK CITY", description="**خاص بإدارة بنك المدينة فقط**", color=0x8a2be2)
     await interaction.response.send_message(embed=emb, view=CityBankView(), ephemeral=True)
 
-@bot.event
-async def on_ready_old(): pass
+
+
+# ---------- ارسال رسالة للجميع بالخاص ----------
+@bot.tree.command(name="broadcast", description="ارسال رسالة للكل بالخاص DM - للأدمن بس")
+@discord.app_commands.describe(message="نص الرسالة اللي تبي ترسلها للكل بالخاص")
+async def slash_broadcast(interaction: discord.Interaction, message: str):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("❌ هذا الامر بس للأدمن.", ephemeral=True); return
+    await interaction.response.send_message("📤 جاري ارسال الرسالة للكل بالخاص... بياخذ شوي وقت.", ephemeral=True)
+    guild = interaction.guild
+    sent = 0; failed = 0
+    for member in guild.members:
+        if member.bot:
+            continue
+        try:
+            emb = discord.Embed(title="📩 رسالة من إدارة BLACK CITY", description=message, color=0x111111)
+            emb.set_footer(text=f"من: {interaction.user.display_name} | BLACK CITY")
+            await member.send(embed=emb)
+            sent += 1
+        except Exception:
+            failed += 1
+    await interaction.followup.send(f"✅ تم الارسال لـ **{sent}** شخص بالخاص.\n❌ ما قدرنا نرسل لـ **{failed}** (مقفلين الخاص).", ephemeral=True)
+
+@bot.tree.command(name="announce", description="ارسال اعلان للكل بالخاص + في الروم - للأدمن بس")
+@discord.app_commands.describe(message="نص الاعلان")
+async def slash_announce(interaction: discord.Interaction, message: str):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("❌ هذا الامر بس للأدمن.", ephemeral=True); return
+    await interaction.response.send_message("📤 جاري الارسال...", ephemeral=True)
+    emb = discord.Embed(title="📢 اعلان BLACK CITY", description=message, color=0x111111)
+    emb.set_footer(text=f"من: {interaction.user.display_name} | BLACK CITY")
+    await interaction.channel.send(embed=emb)
+    sent = 0; failed = 0
+    for member in interaction.guild.members:
+        if member.bot:
+            continue
+        try:
+            await member.send(embed=emb); sent += 1
+        except Exception:
+            failed += 1
+    await interaction.followup.send(f"✅ تم النشر في الروم + الارسال لـ **{sent}** بالخاص.\n❌ ما قدرنا نرسل لـ **{failed}** (مقفلين الخاص).", ephemeral=True)
+
 
 bot.run(TOKEN)
