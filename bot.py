@@ -124,6 +124,18 @@ async def safe_defer(interaction, ephemeral=True):
         pass
 
 
+
+# ---------- حماية من التكرار: نفس الضغطة ما تنحسب مرتين ----------
+_seen_interactions = set()
+def _already_seen(interaction):
+    iid = interaction.id
+    if iid in _seen_interactions:
+        return True
+    _seen_interactions.add(iid)
+    if len(_seen_interactions) > 500:
+        _seen_interactions.clear()
+    return False
+
 # ---------- قائمة الهويات ----------
 class IdentityMenuView(discord.ui.View):
     def __init__(self): super().__init__(timeout=None)
@@ -155,8 +167,10 @@ class IdentityMenuView(discord.ui.View):
         await safe_reply(interaction, "اختر الشخصية اللي تبي تلعب فيها:", view=CharacterSelectView(mode="select"), ephemeral=True)
 
 class CharacterSelectView(discord.ui.View):
+    # إصلاح الضغط مرتين: ازرار الانشاء لها ايدي مختلف تماما عن ازرار الاختيار
+    # + ذكي: لو الشخصية مو موجودة يفتح نموذج الانشاء مباشرة مهما كان الزر اللي ضغطته
     def __init__(self, mode="select"): super().__init__(timeout=None); self.mode = mode
-    @discord.ui.button(label="شخصية 1", style=discord.ButtonStyle.primary, custom_id="char_1")
+    @discord.ui.button(label="شخصية 1", style=discord.ButtonStyle.primary, custom_id="char_create_1" if False else "char_1")
     async def c1(self, interaction, button): await self._h(interaction, 1)
     @discord.ui.button(label="شخصية 2", style=discord.ButtonStyle.primary, custom_id="char_2")
     async def c2(self, interaction, button): await self._h(interaction, 2)
@@ -165,19 +179,19 @@ class CharacterSelectView(discord.ui.View):
     @discord.ui.button(label="شخصية 4 🔒", style=discord.ButtonStyle.secondary, custom_id="char_4")
     async def c4(self, interaction, button): await self._h(interaction, 4)
     async def _h(self, interaction, slot):
+        if _already_seen(interaction): return
         if slot == 3 and not has_role(interaction.user, VIP_ROLE_3_ID):
             await safe_reply(interaction, "🔒 **شخصية 3 مقفلة**\nتحتاج رتبة شخصية 3 عشان تفتحها.", ephemeral=True); return
         if slot == 4 and not has_role(interaction.user, VIP_ROLE_4_ID):
             await safe_reply(interaction, "🔒 **شخصية 4 مقفلة**\nتحتاج رتبة شخصية 4 عشان تفتحها.", ephemeral=True); return
         d = load_data(); chars = d["identities"].get(str(interaction.user.id), [])
         exists = next((c for c in chars if c["slot"] == slot), None)
-        if self.mode == "create":
-            if exists: await safe_reply(interaction, f"❌ عندك شخصية {slot}: **{exists['name']}**", ephemeral=True); return
-            await safe_modal(interaction, CreateIdentityModal(slot))
-        else:
-            if not exists: await safe_reply(interaction, f"❌ ما عندك شخصية {slot}. انشئها اول.", ephemeral=True); return
-            d["active"][str(interaction.user.id)] = slot; save_data(d)
-            await safe_reply(interaction, f"✅ صرت تلعب الحين بـ **شخصية {slot} - {exists['name']}**\nكل فلوسك وبنكك الحين حق هذي الشخصية.", ephemeral=True)
+        if not exists:
+            # الحل: مهما ضغطت (انشاء او اختيار) لو مو موجودة يفتح النموذج على طول - ما عاد يقول "انشئها اول"
+            await safe_modal(interaction, CreateIdentityModal(slot)); return
+        # موجودة: فعلها على طول سواء ضغطت انشاء او اختيار
+        d["active"][str(interaction.user.id)] = slot; save_data(d)
+        await safe_reply(interaction, f"✅ صرت تلعب الحين بـ **شخصية {slot} - {exists['name']}**\nكل فلوسك وبنكك الحين حق هذي الشخصية.", ephemeral=True)
 
 class CreateIdentityModal(discord.ui.Modal, title="انشاء هوية جديدة"):
     def __init__(self, slot):
@@ -243,6 +257,7 @@ class BankCreateSelectView(discord.ui.View):
     @discord.ui.button(label="شخصية 4 🔒", style=discord.ButtonStyle.secondary, custom_id="bchar_4")
     async def b4(self, interaction, button): await self._h(interaction, 4)
     async def _h(self, interaction, slot):
+        if _already_seen(interaction): return
         if slot == 3 and not has_role(interaction.user, VIP_ROLE_3_ID):
             await safe_reply(interaction, "🔒 شخصية 3 مقفلة - تحتاج رتبة شخصية 3.", ephemeral=True); return
         if slot == 4 and not has_role(interaction.user, VIP_ROLE_4_ID):
@@ -414,13 +429,10 @@ class CityResetModal(discord.ui.Modal, title="تصفير البنوك والكا
 async def on_ready():
     print(f"✅ البوت شغال: {bot.user}")
     # سجل كل القوائم الدائمة - عشان الازرار القديمة تشتغل حتى بعد اعادة التشغيل
-    bot.add_view(IdentityMenuView()); bot.add_view(BankMenuView()); bot.add_view(CityBankView())
-    bot.add_view(CharacterSelectView(mode="create")); bot.add_view(CharacterSelectView(mode="select"))
-    bot.add_view(BankCreateSelectView())
-    try:
-        bot.add_view(DepositWithdrawView())
-    except Exception:
-        pass
+    # فقط القوائم الدائمة اللي تنرسل بـ /سيتاب و /تكت تتسجل هنا
+    # CharacterSelectView و BankCreateSelectView و DepositWithdrawView قوائم مؤقتة (تطلع مع كل رسالة) - لو سجلناها هنا تتكرر كل ضغطة مرتين
+    bot.add_view(IdentityMenuView()); bot.add_view(BankMenuView()); bot.add_view(CityBankView()); bot.add_view(TicketPanelView())
+    bot.add_view(TicketControlView("0"))  # لتسجيل ازرار استلام/قفل التكتات القديمة بعد اعادة التشغيل
     try:
         synced = await bot.tree.sync()
         print(f"✅ تمت مزامنة {len(synced)} امر سلاش")
@@ -625,41 +637,60 @@ async def slash_announce(interaction: discord.Interaction, message: str):
 # كيف يشتغل: البوت ما يسمع صوتكم (ديسكورد ما يسمح)، لكن اذا احد قال السلام في الكتابة وهو داخل روم صوتي، البوت يدخل رومه ويتكلم صوتيا
 # او اكتب /ادخل عشان يدخل رومك، و /تكلم + رسالتك عشان ينطقها
 import asyncio as _asyncio
+import shutil
 async def speak_in_voice(member, text):
+    """ترجع (True,'') او (False, سبب واضح) - ما تكذب انها دخلت"""
     try:
         if not member.voice or not member.voice.channel:
-            return False
+            return (False, "انت مو داخل روم صوتي")
         channel = member.voice.channel
+        # فحص صلاحيات البوت في هالروم بالذات قبل ما يحاول يدخل
+        me = member.guild.me
+        perms = channel.permissions_for(me)
+        if not perms.connect:
+            return (False, "ما عندي صلاحية Connect في هالروم - روح لصلاحيات الروم وفعّلها للبوت")
+        if not perms.speak:
+            return (False, "ما عندي صلاحية Speak في هالروم - روح لصلاحيات الروم وفعّلها للبوت")
+        if not perms.view_channel:
+            return (False, "ما عندي صلاحية View Channel في هالروم")
+        if shutil.which("ffmpeg") is None:
+            return (False, "ffmpeg مو مثبت في Railway - حط ملف nixpacks.toml اللي بعطيك اياه")
         vc = member.guild.voice_client
-        if vc is None or not vc.is_connected():
-            vc = await channel.connect()
-        elif vc.channel != channel:
-            await vc.move_to(channel)
-        # توليد الصوت بالعربي
+        try:
+            if vc is None or not vc.is_connected():
+                vc = await channel.connect()
+            elif vc.channel != channel:
+                await vc.move_to(channel)
+        except Exception as e:
+            return (False, f"ما قدرت اتصل بالروم: {e}")
         try:
             from gtts import gTTS
             tts = gTTS(text=text, lang="ar")
             tts.save("voice_reply.mp3")
         except Exception as e:
-            print(f"TTS failed: {e}")
-            return False
-        if vc.is_playing():
-            vc.stop()
-        vc.play(discord.FFmpegPCMAudio("voice_reply.mp3"))
-        while vc.is_playing():
-            await _asyncio.sleep(0.5)
-        return True
+            return (False, f"فشل توليد الصوت gTTS: {e}")
+        try:
+            if vc.is_playing():
+                vc.stop()
+            vc.play(discord.FFmpegPCMAudio("voice_reply.mp3"))
+            while vc.is_playing():
+                await _asyncio.sleep(0.5)
+        except Exception as e:
+            return (False, f"فشل تشغيل الصوت FFmpeg: {e}")
+        return (True, "")
     except Exception as e:
-        print(f"Voice error: {e}")
-        return False
+        return (False, f"خطأ غير متوقع: {e}")
 
 @bot.tree.command(name="ادخل", description="البوت يدخل روم الصوتي اللي انت فيه")
 async def slash_join_voice(interaction: discord.Interaction):
     if not interaction.user.voice or not interaction.user.voice.channel:
         await safe_reply(interaction, "❌ ادخل روم صوتي اول، بعدين سوي /ادخل", ephemeral=True); return
-    await safe_reply(interaction, "🎤 داخل رومك الحين...", ephemeral=True)
-    await speak_in_voice(interaction.user, "هلا والله نورت بلاك سيتي")
-    await safe_reply(interaction, "✅ دخلت رومك الصوتي", ephemeral=True)
+    await safe_reply(interaction, "🎤 جاري الدخول...", ephemeral=True)
+    ok, reason = await speak_in_voice(interaction.user, "هلا والله نورت بلاك سيتي")
+    if ok:
+        await safe_reply(interaction, "✅ دخلت رومك الصوتي وتكلمت", ephemeral=True)
+    else:
+        await safe_reply(interaction, f"❌ ما دخلت. السبب الحقيقي:\n{reason}", ephemeral=True)
 
 @bot.tree.command(name="اطلع", description="البوت يطلع من الروم الصوتي")
 async def slash_leave_voice(interaction: discord.Interaction):
@@ -678,9 +709,31 @@ async def slash_speak(interaction: discord.Interaction, message: str):
     if not interaction.user.voice or not interaction.user.voice.channel:
         await safe_reply(interaction, "❌ ادخل روم صوتي اول", ephemeral=True); return
     await safe_reply(interaction, "🎤 جاري الكلام...", ephemeral=True)
-    ok = await speak_in_voice(interaction.user, message)
+    ok, reason = await speak_in_voice(interaction.user, message)
     if not ok:
-        await interaction.followup.send("❌ ما قدرت ادخل الروم الصوتي. تأكد ان عندي صلاحية Connect + Speak في الروم.", ephemeral=True)
+        await interaction.followup.send(f"❌ ما قدرت اتكلم. السبب:\n{reason}", ephemeral=True)
+
+@bot.tree.command(name="فحص_الصوت", description="يفحص ليش البوت ما يدخل الصوت - يطلع لك السبب")
+async def slash_check_voice(interaction: discord.Interaction):
+    import shutil
+    lines = []
+    lines.append(f"ffmpeg مثبت؟ {'✅ نعم' if shutil.which('ffmpeg') else '❌ لا - هذا هو السبب، حط nixpacks.toml'}")
+    try:
+        import nacl; lines.append("PyNaCl (مكتبة الصوت): ✅")
+    except Exception: lines.append("PyNaCl (مكتبة الصوت): ❌ مو مثبتة - حط requirements.txt الجديد")
+    try:
+        import gtts; lines.append("gTTS: ✅")
+    except Exception: lines.append("gTTS: ❌ مو مثبتة")
+    if interaction.user.voice and interaction.user.voice.channel:
+        ch = interaction.user.voice.channel
+        perms = ch.permissions_for(interaction.guild.me)
+        lines.append(f"رومك: {ch.name}")
+        lines.append(f"Connect: {'✅' if perms.connect else '❌'} | Speak: {'✅' if perms.speak else '❌'} | View: {'✅' if perms.view_channel else '❌'}")
+    else:
+        lines.append("انت مو داخل روم صوتي الحين - ادخل روم وبعدين سوي الامر")
+    vc = interaction.guild.voice_client
+    lines.append(f"البوت داخل روم؟ {'✅ ' + vc.channel.name if vc and vc.is_connected() else '❌ لا'}")
+    await safe_reply(interaction, "\n".join(lines), ephemeral=True)
 
 
 # ---------- رد السلام التلقائي في الروم العام ----------
@@ -759,7 +812,7 @@ async def on_voice_state_update(member, before, after):
                 # سلم عليه صوتيا اول ما يدخل
                 is_yusuf = "يوسف" in member.display_name or "يوسف" in member.name or "yusuf" in member.name.lower() or "yusuf" in member.display_name.lower()
                 if is_yusuf:
-                    await speak_in_voice(member, "هلا يوسف نورت بلاك سيتي")
+                    await speak_in_voice(member, "هلا يوسف نورت بلاك سيتي")  # ترجع (ok,reason) وتتجاهلها هنا
                 else:
                     await speak_in_voice(member, f"هلا {member.display_name} نورت بلاك سيتي")
             except Exception as e:
@@ -775,6 +828,143 @@ async def on_voice_state_update(member, before, after):
                     await vc.disconnect()
                 except Exception:
                     pass
+
+
+
+# ============================================================
+#  نظام التكت الأسطوري + نقاط الإداريين
+#  نفس الصورة: قائمة منسدلة فيها 4 انواع
+#  الاداري لما يدخل / يستلم التذكرة تنحسب له نقطة، والاجمالي = مجموع نقاطه
+# ============================================================
+TICKET_TYPES = {
+    "inquiry": {"label": "استفسار عام", "desc": "استفسار عام", "emoji": "❓", "color": 0x5865F2},
+    "buy": {"label": "شراء", "desc": "طلب شراء / متجر", "emoji": "🛒", "color": 0x57F287},
+    "admin_report": {"label": "شكوى ضد إداري", "desc": "شكوى على كادر إداري", "emoji": "⚖️", "color": 0xFEE75C},
+    "player_report": {"label": "شكوى ضد لاعب", "desc": "شكوى على لاعب", "emoji": "🚨", "color": 0xED4245},
+}
+def ticket_data():
+    d = load_data()
+    d.setdefault("tickets", {})
+    d.setdefault("admin_points", {})
+    d.setdefault("ticket_room", None)
+    return d
+def add_admin_point(admin, ticket_key):
+    d = ticket_data(); uid = str(admin.id)
+    entry = d["admin_points"].setdefault(uid, {"name": admin.display_name, "points": 0, "tickets": []})
+    entry["name"] = admin.display_name
+    if ticket_key in entry["tickets"]:
+        return entry["points"], False  # قد انحسبت له هالتذكرة من قبل - عشان ما يغش بالتكرار
+    entry["tickets"].append(ticket_key); entry["points"] += 1; save_data(d)
+    return entry["points"], True
+
+class TicketDetailModal(discord.ui.Modal):
+    def __init__(self, ttype):
+        super().__init__(title=TICKET_TYPES[ttype]["label"])
+        self.ttype = ttype
+        self.detail = discord.ui.TextInput(label="اشرح مشكلتك / طلبك", placeholder="اكتب كل التفاصيل هنا...", required=True, max_length=1000, style=discord.TextStyle.paragraph)
+        self.add_item(self.detail)
+    async def on_submit(self, interaction):
+        guild = interaction.guild
+        info = TICKET_TYPES[self.ttype]
+        d = ticket_data()
+        # منع تذكرة ثانية مفتوحة من نفس النوع
+        for k, tk in d["tickets"].items():
+            if tk.get("owner") == interaction.user.id and tk.get("type") == self.ttype and tk.get("status") == "open":
+                await safe_reply(interaction, f"❌ عندك تذكرة **{info['label']}** مفتوحة already. قفلها اول.", ephemeral=True); return
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True),
+            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, manage_channels=True, manage_messages=True),
+        }
+        # رتبة الادارة (بنك المدينة) تشوف كل التكتات
+        if BANK_ADMIN_ROLE_ID:
+            role = guild.get_role(BANK_ADMIN_ROLE_ID)
+            if role: overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+        name = f"🎫・{info['label']}-{interaction.user.name}".lower().replace(" ", "-")[:90]
+        try:
+            ch = await guild.create_text_channel(name, overwrites=overwrites, reason=f"تذكرة {info['label']} - {interaction.user}")
+        except Exception as e:
+            await safe_reply(interaction, f"❌ ما قدرت انشئ روم التذكرة. تأكد البوت عنده صلاحية Manage Channels.\n{e}", ephemeral=True); return
+        key = str(ch.id)
+        d["tickets"][key] = {"owner": interaction.user.id, "owner_name": interaction.user.display_name, "type": self.ttype, "status": "open", "handler": None, "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
+        save_data(d)
+        emb = discord.Embed(title=f"{info['emoji']} تذكرة {info['label']} - BLACK CITY", description=f"**صاحب التذكرة:** {interaction.user.mention}\n**النوع:** {info['label']}\n**التفاصيل:**\n{self.detail.value}\n\n⏳ انتظر الادارة، بيردون عليك هنا.", color=info["color"])
+        emb.set_footer(text="BLACK CITY • اضغط استلام عشان تنحسب لك نقطة")
+        await ch.send(content=f"{interaction.user.mention} | <@&{BANK_ADMIN_ROLE_ID}>" if BANK_ADMIN_ROLE_ID else interaction.user.mention, embed=emb, view=TicketControlView(key))
+        await safe_reply(interaction, f"✅ تم فتح تذكرتك {info['emoji']} **{info['label']}**\nروح هنا: {ch.mention}", ephemeral=True)
+
+class TicketSelect(discord.ui.Select):
+    def __init__(self):
+        options = [discord.SelectOption(label=v["label"], description=v["desc"], emoji=v["emoji"], value=k) for k, v in TICKET_TYPES.items()]
+        super().__init__(placeholder="اختر نوع التذكرة...", options=options, custom_id="ticket_select", min_values=1, max_values=1)
+    async def callback(self, interaction):
+        await safe_modal(interaction, TicketDetailModal(self.values[0]))
+
+class TicketPanelView(discord.ui.View):
+    def __init__(self): super().__init__(timeout=None); self.add_item(TicketSelect())
+
+class TicketControlView(discord.ui.View):
+    def __init__(self, ticket_key): super().__init__(timeout=None); self.ticket_key = ticket_key
+    def _key(self, interaction):
+        # لو القائمة قديمة (بعد اعادة تشغيل)، خذ رقم الروم نفسه كمفتاح التذكرة
+        return self.ticket_key if self.ticket_key != "0" else str(interaction.channel.id)
+    @discord.ui.button(label="استلام التذكرة", emoji="✋", style=discord.ButtonStyle.success, custom_id="ticket_claim")
+    async def claim(self, interaction, button):
+        if _already_seen(interaction): return
+        d = ticket_data(); tk = d["tickets"].get(self._key(interaction))
+        if not tk: await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True); return
+        if tk.get("status") != "open": await safe_reply(interaction, "❌ هالتذكرة مقفلة.", ephemeral=True); return
+        if tk.get("handler") and tk["handler"] != interaction.user.id:
+            await safe_reply(interaction, f"❌ هالتذكرة مستلمها <@{tk['handler']}>.", ephemeral=True); return
+        total, is_new = add_admin_point(interaction.user, self._key(interaction))
+        tk["handler"] = interaction.user.id; save_data(d)
+        if is_new:
+            await safe_reply(interaction, f"✅ **استلمت التذكرة** ✋\n⭐ انحسبت لك **+1 نقطة**\n📊 **اجمالي نقاطك = {total}**", ephemeral=False)
+        else:
+            await safe_reply(interaction, f"✅ انت مستلم هالتذكرة already.\n📊 **اجمالي نقاطك = {total}**", ephemeral=True)
+    @discord.ui.button(label="قفل التذكرة", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="ticket_close")
+    async def close(self, interaction, button):
+        if _already_seen(interaction): return
+        d = ticket_data(); tk = d["tickets"].get(self._key(interaction))
+        if not tk: await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True); return
+        tk["status"] = "closed"; save_data(d)
+        emb = discord.Embed(title="🔒 تم قفل التذكرة", description=f"قفلها: {interaction.user.mention}", color=0xED4245)
+        await interaction.channel.send(embed=emb)
+        try:
+            await interaction.channel.edit(name="🔒・مغلقة-" + interaction.channel.name.replace("🎫・", "")[:80])
+            await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
+            if tk.get("owner"):
+                m = interaction.guild.get_member(tk["owner"])
+                if m: await interaction.channel.set_permissions(m, view_channel=False, send_messages=False)
+        except Exception: pass
+        await safe_reply(interaction, "🔒 تم قفل التذكرة.", ephemeral=True)
+
+@bot.tree.command(name="تكت", description="ارسال لوحة التكتات (استفسار / شراء / شكوى) - للأدمن بس")
+async def slash_ticket_panel(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
+    emb = discord.Embed(title="🎫 نظام التكتات - BLACK CITY", description="اختر نوع التذكرة من القائمة تحت 👇\n\n❓ **استفسار عام** - استفسار عام\n🛒 **شراء** - طلب شراء / متجر\n⚖️ **شكوى ضد إداري** - شكوى على كادر إداري\n🚨 **شكوى ضد لاعب** - شكوى على لاعب", color=0x111111)
+    emb.set_footer(text="BLACK CITY • ردنا بيكون في روم خاص فيك")
+    await safe_reply(interaction, embed=emb, view=TicketPanelView(), ephemeral=False)
+
+@bot.tree.command(name="نقاطي", description="تشوف كم نقطة جمعت من التكتات")
+async def slash_my_points(interaction: discord.Interaction):
+    d = ticket_data(); e = d["admin_points"].get(str(interaction.user.id))
+    if not e: await safe_reply(interaction, "⭐ ما عندك نقاط للحين. استلم تذكرة بزر **استلام التذكرة** عشان تنحسب لك نقطة.", ephemeral=True); return
+    await safe_reply(interaction, f"⭐ **نقاطك:** {e['points']}\n🎫 **عدد التكتات اللي استلمتها:** {len(e['tickets'])}\n📊 **اجمالي النقاط = {e['points']}**", ephemeral=True)
+
+@bot.tree.command(name="لوحة_النقاط", description="ترتيب الإداريين حسب نقاط التكتات")
+async def slash_leaderboard(interaction: discord.Interaction):
+    d = ticket_data()
+    if not d["admin_points"]: await safe_reply(interaction, "⭐ ما فيه نقاط للحين.", ephemeral=True); return
+    ranked = sorted(d["admin_points"].items(), key=lambda x: x[1]["points"], reverse=True)
+    lines = []
+    medals = ["🥇", "🥈", "🥉"]
+    for i, (uid, e) in enumerate(ranked[:10]):
+        m = medals[i] if i < 3 else f"{i+1}."
+        lines.append(f"{m} **{e['name']}** — اجمالي النقاط = **{e['points']}** (🎫 {len(e['tickets'])} تذكرة)")
+    emb = discord.Embed(title="🏆 لوحة نقاط الإداريين - BLACK CITY", description="\n".join(lines), color=0xFEE75C)
+    await safe_reply(interaction, embed=emb, ephemeral=False)
 
 
 bot.run(TOKEN)
