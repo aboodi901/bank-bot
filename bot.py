@@ -145,10 +145,10 @@ class CharacterSelectView(discord.ui.View):
 class CreateIdentityModal(discord.ui.Modal, title="انشاء هوية جديدة"):
     def __init__(self, slot):
         super().__init__(); self.slot = slot
-        self.name_input = discord.ui.TextInput(label="الاسم", placeholder="مثال: عبدالله الثقفي", required=True, max_length=30)
-        self.age_input = discord.ui.TextInput(label="العمر", placeholder="مثال: 25", required=True, max_length=3)
-        self.birth_input = discord.ui.TextInput(label="مكان الولادة", placeholder="مثال: جدة / الرياض / مكة", required=True, max_length=30)
-        self.id_input = discord.ui.TextInput(label="رقم الهوية", placeholder="مثال: 1234567890", required=True, max_length=20)
+        self.name_input = discord.ui.TextInput(label="الاسم", placeholder="مثال: فلان الفلاني \ اسمين فقط", required=True, max_length=30)
+        self.age_input = discord.ui.TextInput(label="العمر", placeholder=" فقط رقمين \ مثال: 25", required=True, max_length=3)
+        self.birth_input = discord.ui.TextInput(label="مكان الولادة", placeholder="l]مدينة  \ دولة", required=True, max_length=30)
+        self.id_input = discord.ui.TextInput(label="رقم الهوية", placeholder="مثال 2344 \4 ارقام فقط", required=True, max_length=20)
         self.add_item(self.name_input); self.add_item(self.age_input); self.add_item(self.birth_input); self.add_item(self.id_input)
     async def on_submit(self, interaction):
         d = load_data(); uid = str(interaction.user.id)
