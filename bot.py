@@ -742,4 +742,39 @@ async def on_message(message):
     await bot.process_commands(message)
 
 
+
+# ---------- البوت يدخل الروم الصوتي بنفسه اول ما تدخل انت ----------
+@bot.event
+async def on_voice_state_update(member, before, after):
+    # لا يتفاعل مع نفسه
+    if member.bot:
+        return
+    # احد دخل روم صوتي جديد (ما كان داخل قبل)
+    if after.channel is not None and (before.channel is None or before.channel != after.channel):
+        vc = member.guild.voice_client
+        # اذا البوت مو داخل اي روم، يدخل روم اللي دخل
+        if vc is None or not vc.is_connected():
+            try:
+                vc = await after.channel.connect()
+                # سلم عليه صوتيا اول ما يدخل
+                is_yusuf = "يوسف" in member.display_name or "يوسف" in member.name or "yusuf" in member.name.lower() or "yusuf" in member.display_name.lower()
+                if is_yusuf:
+                    await speak_in_voice(member, "هلا يوسف نورت بلاك سيتي")
+                else:
+                    await speak_in_voice(member, f"هلا {member.display_name} نورت بلاك سيتي")
+            except Exception as e:
+                print(f"Auto-join failed: {e}")
+    # اذا طلع الكل من الروم، البوت يطلع معهم عشان ما يقعد لحاله
+    if before.channel is not None and after.channel is None:
+        vc = member.guild.voice_client
+        if vc and vc.is_connected() and vc.channel == before.channel:
+            # عد كم واحد باقي غير البوت
+            humans = [m for m in before.channel.members if not m.bot]
+            if len(humans) == 0:
+                try:
+                    await vc.disconnect()
+                except Exception:
+                    pass
+
+
 bot.run(TOKEN)
