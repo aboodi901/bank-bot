@@ -434,8 +434,14 @@ async def on_ready():
     bot.add_view(IdentityMenuView()); bot.add_view(BankMenuView()); bot.add_view(CityBankView()); bot.add_view(TicketPanelView())
     bot.add_view(TicketControlView("0"))  # لتسجيل ازرار استلام/قفل التكتات القديمة بعد اعادة التشغيل
     try:
-        synced = await bot.tree.sync()
-        print(f"✅ تمت مزامنة {len(synced)} امر سلاش")
+        # مزامنة لسيرفرك مباشرة = تطلع الأوامر فورا (العالمية تاخذ ساعة)
+        synced = await bot.tree.sync(guild=discord.Object(id=GUILD_ID))
+        print(f"✅ تمت مزامنة {len(synced)} امر سلاش لسيرفرك")
+        # ونظف الأوامر العالمية القديمة عشان ما تتكرر
+        try:
+            await bot.tree.sync()
+        except Exception:
+            pass
     except Exception as e:
         print(f"⚠️ sync failed: {e}")
 
@@ -448,7 +454,7 @@ async def on_tree_error(interaction, error):
         pass
     print(f"Tree error: {error}")
     try:
-        await bot.tree.sync(); print("✅ تم مزامنة أوامر السلاش")
+        await bot.tree.sync(guild=discord.Object(id=GUILD_ID)); print("✅ تم مزامنة أوامر السلاش")
     except Exception as e: print(f"Slash sync error: {e}")
 
 @bot.command(name="سيتاب")
