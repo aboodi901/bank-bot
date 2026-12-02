@@ -58,6 +58,7 @@ def set_room(kind, channel_id):
 
 intents = discord.Intents.default()
 intents.members = True
+intents.voice_states = True
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 DATA_FILE = "data.json"
@@ -616,6 +617,129 @@ async def slash_announce(interaction: discord.Interaction, message: str):
         except Exception:
             failed += 1
     await interaction.followup.send(f"✅ تم النشر في الروم + الارسال لـ **{sent}** بالخاص.\n❌ ما قدرنا نرسل لـ **{failed}** (مقفلين الخاص).", ephemeral=True)
+
+
+
+
+# ---------- البوت يتكلم صوتي في روم الصوتي ----------
+# كيف يشتغل: البوت ما يسمع صوتكم (ديسكورد ما يسمح)، لكن اذا احد قال السلام في الكتابة وهو داخل روم صوتي، البوت يدخل رومه ويتكلم صوتيا
+# او اكتب /ادخل عشان يدخل رومك، و /تكلم + رسالتك عشان ينطقها
+import asyncio as _asyncio
+async def speak_in_voice(member, text):
+    try:
+        if not member.voice or not member.voice.channel:
+            return False
+        channel = member.voice.channel
+        vc = member.guild.voice_client
+        if vc is None or not vc.is_connected():
+            vc = await channel.connect()
+        elif vc.channel != channel:
+            await vc.move_to(channel)
+        # توليد الصوت بالعربي
+        try:
+            from gtts import gTTS
+            tts = gTTS(text=text, lang="ar")
+            tts.save("voice_reply.mp3")
+        except Exception as e:
+            print(f"TTS failed: {e}")
+            return False
+        if vc.is_playing():
+            vc.stop()
+        vc.play(discord.FFmpegPCMAudio("voice_reply.mp3"))
+        while vc.is_playing():
+            await _asyncio.sleep(0.5)
+        return True
+    except Exception as e:
+        print(f"Voice error: {e}")
+        return False
+
+@bot.tree.command(name="ادخل", description="البوت يدخل روم الصوتي اللي انت فيه")
+async def slash_join_voice(interaction: discord.Interaction):
+    if not interaction.user.voice or not interaction.user.voice.channel:
+        await safe_reply(interaction, "❌ ادخل روم صوتي اول، بعدين سوي /ادخل", ephemeral=True); return
+    await safe_reply(interaction, "🎤 داخل رومك الحين...", ephemeral=True)
+    await speak_in_voice(interaction.user, "هلا والله نورت بلاك سيتي")
+    await safe_reply(interaction, "✅ دخلت رومك الصوتي", ephemeral=True)
+
+@bot.tree.command(name="اطلع", description="البوت يطلع من الروم الصوتي")
+async def slash_leave_voice(interaction: discord.Interaction):
+    vc = interaction.guild.voice_client
+    if vc and vc.is_connected():
+        await vc.disconnect()
+        await safe_reply(interaction, "👋 طلعت من الروم الصوتي", ephemeral=True)
+    else:
+        await safe_reply(interaction, "❌ انا مو داخل اي روم صوتي", ephemeral=True)
+
+@bot.tree.command(name="تكلم", description="خلي البوت يتكلم صوتيا باللي تكتبه - للأدمن بس")
+@discord.app_commands.describe(message="وش تبي البوت يقول بصوت؟")
+async def slash_speak(interaction: discord.Interaction, message: str):
+    if not interaction.user.guild_permissions.administrator:
+        await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
+    if not interaction.user.voice or not interaction.user.voice.channel:
+        await safe_reply(interaction, "❌ ادخل روم صوتي اول", ephemeral=True); return
+    await safe_reply(interaction, "🎤 جاري الكلام...", ephemeral=True)
+    ok = await speak_in_voice(interaction.user, message)
+    if not ok:
+        await interaction.followup.send("❌ ما قدرت ادخل الروم الصوتي. تأكد ان عندي صلاحية Connect + Speak في الروم.", ephemeral=True)
+
+
+# ---------- رد السلام التلقائي في الروم العام ----------
+# اذا احد قال السلام عليكم، البوت يرد عليه - بدون امر
+import time as _gtime
+_last_greet = {}
+GREETINGS = [
+    ("السلام عليكم ورحمة الله وبركاته", "وعليكم السلام ورحمة الله وبركاته 🌙 نورت BLACK CITY"),
+    ("السلام عليكم", "وعليكم السلام ورحمة الله وبركاته 🌙 نورت"),
+    ("سلام عليكم", "وعليكم السلام 🌙 نورت"),
+    ("السلام", "وعليكم السلام 🌙"),
+    ("صباح الخير", "صباح النور 🌞 نورت"),
+    ("مساء الخير", "مساء النور 🌙 نورت"),
+    ("هلا والله", "هلا والله فيك 🔥 نورت BLACK CITY"),
+    ("هلا", "هلا والله 🔥 نورت"),
+    ("اهلا", "اهلا وسهلا فيك 🔥 نورت"),
+    ("كيف الحال", "الحمدلله بخير، وانت؟ 🌙"),
+    ("شخبارك", "بخير الحمدلله، وانت شخبارك؟ 🔥"),
+]
+
+@bot.event
+async def on_message(message):
+    # لا يرد على نفسه ولا على البوتات
+    if message.author.bot:
+        return
+    # مهم: عشان اوامر ! تشتغل مع الرد التلقائي
+    # تحقق من السلام - بس رسالة قصيرة فيها سلام، مو اي رسالة فيها كلمة سلام
+    text = message.content.strip().lower()
+    # نظف التشكيل والعلامات
+    clean = text.replace("!", "").replace("؟", "").replace("?", "").strip()
+    # لو الرسالة طويلة مرة، لا يرد (عشان ما يزعج)
+    if len(clean) <= 30:
+        # رد مخصص ليوسف
+        is_yusuf = "يوسف" in message.author.display_name or "يوسف" in message.author.name or "yusuf" in message.author.name.lower() or "yusuf" in message.author.display_name.lower()
+        for trigger, reply in GREETINGS:
+            if clean == trigger.lower() or clean.startswith(trigger.lower() + " "):
+                # حماية من التكرار: نفس الشخص ما يرد عليه الا بعد 15 ثانية
+                key = f"{message.author.id}_{trigger}"
+                now = _gtime.time()
+                if now - _last_greet.get(key, 0) < 15:
+                    break
+                _last_greet[key] = now
+                if is_yusuf and "السلام" in trigger:
+                    await message.channel.send(f"وعليكم السلام ورحمة الله وبركاته 🌙 هلا يوسف نورت BLACK CITY 🔥")
+                    # اذا يوسف داخل روم صوتي، البوت يدخل ويرد عليه صوتيا
+                    if message.author.voice and message.author.voice.channel:
+                        await speak_in_voice(message.author, "وعليكم السلام ورحمة الله وبركاته هلا يوسف نورت بلاك سيتي")
+                elif is_yusuf and trigger in ("هلا", "هلا والله", "اهلا"):
+                    await message.channel.send(f"هلا والله يوسف 🔥 نورت")
+                    if message.author.voice and message.author.voice.channel:
+                        await speak_in_voice(message.author, "هلا والله يوسف نورت")
+                else:
+                    await message.channel.send(reply)
+                    # اذا اللي سلم داخل روم صوتي، البوت يرد عليه صوتيا بعد
+                    if "السلام" in trigger and message.author.voice and message.author.voice.channel:
+                        await speak_in_voice(message.author, "وعليكم السلام ورحمة الله وبركاته نورت بلاك سيتي")
+                break
+    # لازم هذا السطر عشان اوامر ! تشتغل
+    await bot.process_commands(message)
 
 
 bot.run(TOKEN)
