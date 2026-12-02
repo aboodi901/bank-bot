@@ -31,6 +31,27 @@ IDENTITY_CHANNEL_ID = 0
 # 8) روم البنك - اختياري: اذا حطيت ايديه، /setup بيرسل قائمة البنك هناك تلقائي
 # كليك يمين على روم البنك > نسخ المعرف - اذا ما تبيه اتركه 0
 BANK_CHANNEL_ID = 0
+
+# ---------- حفظ رومات الهويات والبنك - عشان ما يضيعون بعد اعادة التشغيل ----------
+import json as _json
+CONFIG_FILE = "config.json"
+def load_config():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f: return _json.load(f)
+    except Exception: return {}
+def save_config(c):
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f: _json.dump(c, f, ensure_ascii=False, indent=2)
+    except Exception: pass
+_cfg = load_config()
+if _cfg.get("identity_channel"): IDENTITY_CHANNEL_ID = int(_cfg["identity_channel"])
+if _cfg.get("bank_channel"): BANK_CHANNEL_ID = int(_cfg["bank_channel"])
+def set_room(kind, channel_id):
+    global IDENTITY_CHANNEL_ID, BANK_CHANNEL_ID
+    _c = load_config()
+    if kind == "identity": IDENTITY_CHANNEL_ID = channel_id; _c["identity_channel"] = channel_id
+    else: BANK_CHANNEL_ID = channel_id; _c["bank_channel"] = channel_id
+    save_config(_c)
 # ============================================================
 #  خلاص - تحت هذا الخط لا تعدل شي
 # ============================================================
@@ -471,6 +492,8 @@ async def slash_setup(interaction: discord.Interaction):
 
 @bot.tree.command(name="setup_identity", description="نشر قائمة الهويات بس - في روم الهويات")
 async def slash_setup_identity(interaction: discord.Interaction):
+    if _menu_already_sent(f"identity_{interaction.channel_id}"):
+        await safe_reply(interaction, "⚠️ هذي القائمة توها انرسلت هنا! انتظر 10 ثواني.", ephemeral=True); return
     if _is_double(f"setup_identity_{interaction.channel_id}"):
         await safe_reply(interaction, "⚠️ توك مرسلها! انتظر 10 ثواني.", ephemeral=True); return
     if not interaction.user.guild_permissions.administrator:
@@ -481,6 +504,8 @@ async def slash_setup_identity(interaction: discord.Interaction):
 
 @bot.tree.command(name="setup_bank", description="نشر قائمة البنك بس - في روم البنك")
 async def slash_setup_bank(interaction: discord.Interaction):
+    if _menu_already_sent(f"bank_{interaction.channel_id}"):
+        await safe_reply(interaction, "⚠️ هذي القائمة توها انرسلت هنا! انتظر 10 ثواني.", ephemeral=True); return
     if _is_double(f"setup_bank_{interaction.channel_id}"):
         await safe_reply(interaction, "⚠️ توك مرسلها! انتظر 10 ثواني.", ephemeral=True); return
     if not interaction.user.guild_permissions.administrator:
@@ -519,6 +544,34 @@ async def slash_citybank(interaction: discord.Interaction):
     await safe_reply(interaction, embed=emb, view=CityBankView(), ephemeral=True)
 
 
+
+
+# ---------- تحديد روم البنك / روم الهويات ----------
+@bot.tree.command(name="تحديد_روم_البنك", description="حدد هذا الروم كروم البنك - ويرسل قائمة البنك هنا بس")
+async def slash_set_bank_room(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
+    set_room("bank", interaction.channel_id)
+    await safe_reply(interaction, f"✅ **تم تحديد هذا الروم كروم البنك** <#{interaction.channel_id}>\nبنرسل قائمة البنك هنا بس.", ephemeral=True)
+    emb = discord.Embed(title="🏦 نظام البنك - BLACK CITY", description="**الكل يقدر يستخدم البنك من هنا - ما يحتاج تكتب امر**\n\nالبنك مربوط بالهوية!\nكل شخصية لها حساب وفلوس لحالها.\n\n**انشاء حساب بنكي** - اختر اي شخصية تربط فيها الحساب\n**عرض حسابي** - رصيد الشخصية اللي تلعب فيها الحين\n**تحويل** - حول بالـ IBAN\n**ايداع / سحب** - بين الكاش والبنك", color=0x111111)
+    await interaction.channel.send(embed=emb, view=BankMenuView())
+
+@bot.tree.command(name="تحديد_روم_الهويات", description="حدد هذا الروم كروم الهويات - ويرسل قائمة الهويات هنا بس")
+async def slash_set_identity_room(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
+    set_room("identity", interaction.channel_id)
+    await safe_reply(interaction, f"✅ **تم تحديد هذا الروم كروم الهويات** <#{interaction.channel_id}>\nبنرسل قائمة الهويات هنا بس.", ephemeral=True)
+    emb = discord.Embed(title="🪪 نظام الهويات - BLACK CITY", description="**الكل يقدر ينشئ هويته من هنا - ما يحتاج تكتب امر**\n\n**عرض هويتي** - تشوف هويتك الحالية\n**انشاء هوية** - تنشئ شخصية جديدة\n**اعادة الاختيار** - تبدل بين شخصياتك", color=0x111111)
+    await interaction.channel.send(embed=emb, view=IdentityMenuView())
+
+# نفس الاوامر بالانجليزي - لو ديسكورد ما قبل العربي عندك
+@bot.tree.command(name="set_bank_room", description="Set this channel as bank room - sends bank menu here only")
+async def slash_set_bank_room_en(interaction: discord.Interaction):
+    await slash_set_bank_room.callback(interaction)
+@bot.tree.command(name="set_identity_room", description="Set this channel as identity room - sends identity menu here only")
+async def slash_set_identity_room_en(interaction: discord.Interaction):
+    await slash_set_identity_room.callback(interaction)
 
 # ---------- ارسال رسالة للجميع بالخاص ----------
 @bot.tree.command(name="broadcast", description="ارسال رسالة للكل بالخاص DM - للأدمن بس")
