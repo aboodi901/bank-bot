@@ -58,7 +58,6 @@ def set_room(kind, channel_id):
 
 intents = discord.Intents.default()
 intents.members = True
-intents.voice_states = True
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 DATA_FILE = "data.json"
@@ -639,109 +638,6 @@ async def slash_announce(interaction: discord.Interaction, message: str):
 
 
 
-# ---------- البوت يتكلم صوتي في روم الصوتي ----------
-# كيف يشتغل: البوت ما يسمع صوتكم (ديسكورد ما يسمح)، لكن اذا احد قال السلام في الكتابة وهو داخل روم صوتي، البوت يدخل رومه ويتكلم صوتيا
-# او اكتب /ادخل عشان يدخل رومك، و /تكلم + رسالتك عشان ينطقها
-import asyncio as _asyncio
-import shutil
-async def speak_in_voice(member, text):
-    """ترجع (True,'') او (False, سبب واضح) - ما تكذب انها دخلت"""
-    try:
-        if not member.voice or not member.voice.channel:
-            return (False, "انت مو داخل روم صوتي")
-        channel = member.voice.channel
-        # فحص صلاحيات البوت في هالروم بالذات قبل ما يحاول يدخل
-        me = member.guild.me
-        perms = channel.permissions_for(me)
-        if not perms.connect:
-            return (False, "ما عندي صلاحية Connect في هالروم - روح لصلاحيات الروم وفعّلها للبوت")
-        if not perms.speak:
-            return (False, "ما عندي صلاحية Speak في هالروم - روح لصلاحيات الروم وفعّلها للبوت")
-        if not perms.view_channel:
-            return (False, "ما عندي صلاحية View Channel في هالروم")
-        if shutil.which("ffmpeg") is None:
-            return (False, "ffmpeg مو مثبت في Railway - حط ملف nixpacks.toml اللي بعطيك اياه")
-        vc = member.guild.voice_client
-        try:
-            if vc is None or not vc.is_connected():
-                vc = await channel.connect()
-            elif vc.channel != channel:
-                await vc.move_to(channel)
-        except Exception as e:
-            return (False, f"ما قدرت اتصل بالروم: {e}")
-        try:
-            from gtts import gTTS
-            tts = gTTS(text=text, lang="ar")
-            tts.save("voice_reply.mp3")
-        except Exception as e:
-            return (False, f"فشل توليد الصوت gTTS: {e}")
-        try:
-            if vc.is_playing():
-                vc.stop()
-            vc.play(discord.FFmpegPCMAudio("voice_reply.mp3"))
-            while vc.is_playing():
-                await _asyncio.sleep(0.5)
-        except Exception as e:
-            return (False, f"فشل تشغيل الصوت FFmpeg: {e}")
-        return (True, "")
-    except Exception as e:
-        return (False, f"خطأ غير متوقع: {e}")
-
-@bot.tree.command(name="ادخل", description="البوت يدخل روم الصوتي اللي انت فيه")
-async def slash_join_voice(interaction: discord.Interaction):
-    if not interaction.user.voice or not interaction.user.voice.channel:
-        await safe_reply(interaction, "❌ ادخل روم صوتي اول، بعدين سوي /ادخل", ephemeral=True); return
-    await safe_reply(interaction, "🎤 جاري الدخول...", ephemeral=True)
-    ok, reason = await speak_in_voice(interaction.user, "هلا والله نورت بلاك سيتي")
-    if ok:
-        await safe_reply(interaction, "✅ دخلت رومك الصوتي وتكلمت", ephemeral=True)
-    else:
-        await safe_reply(interaction, f"❌ ما دخلت. السبب الحقيقي:\n{reason}", ephemeral=True)
-
-@bot.tree.command(name="اطلع", description="البوت يطلع من الروم الصوتي")
-async def slash_leave_voice(interaction: discord.Interaction):
-    vc = interaction.guild.voice_client
-    if vc and vc.is_connected():
-        await vc.disconnect()
-        await safe_reply(interaction, "👋 طلعت من الروم الصوتي", ephemeral=True)
-    else:
-        await safe_reply(interaction, "❌ انا مو داخل اي روم صوتي", ephemeral=True)
-
-@bot.tree.command(name="تكلم", description="خلي البوت يتكلم صوتيا باللي تكتبه - للأدمن بس")
-@discord.app_commands.describe(message="وش تبي البوت يقول بصوت؟")
-async def slash_speak(interaction: discord.Interaction, message: str):
-    if not interaction.user.guild_permissions.administrator:
-        await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
-    if not interaction.user.voice or not interaction.user.voice.channel:
-        await safe_reply(interaction, "❌ ادخل روم صوتي اول", ephemeral=True); return
-    await safe_reply(interaction, "🎤 جاري الكلام...", ephemeral=True)
-    ok, reason = await speak_in_voice(interaction.user, message)
-    if not ok:
-        await interaction.followup.send(f"❌ ما قدرت اتكلم. السبب:\n{reason}", ephemeral=True)
-
-@bot.tree.command(name="فحص_الصوت", description="يفحص ليش البوت ما يدخل الصوت - يطلع لك السبب")
-async def slash_check_voice(interaction: discord.Interaction):
-    import shutil
-    lines = []
-    lines.append(f"ffmpeg مثبت؟ {'✅ نعم' if shutil.which('ffmpeg') else '❌ لا - هذا هو السبب، حط nixpacks.toml'}")
-    try:
-        import nacl; lines.append("PyNaCl (مكتبة الصوت): ✅")
-    except Exception: lines.append("PyNaCl (مكتبة الصوت): ❌ مو مثبتة - حط requirements.txt الجديد")
-    try:
-        import gtts; lines.append("gTTS: ✅")
-    except Exception: lines.append("gTTS: ❌ مو مثبتة")
-    if interaction.user.voice and interaction.user.voice.channel:
-        ch = interaction.user.voice.channel
-        perms = ch.permissions_for(interaction.guild.me)
-        lines.append(f"رومك: {ch.name}")
-        lines.append(f"Connect: {'✅' if perms.connect else '❌'} | Speak: {'✅' if perms.speak else '❌'} | View: {'✅' if perms.view_channel else '❌'}")
-    else:
-        lines.append("انت مو داخل روم صوتي الحين - ادخل روم وبعدين سوي الامر")
-    vc = interaction.guild.voice_client
-    lines.append(f"البوت داخل روم؟ {'✅ ' + vc.channel.name if vc and vc.is_connected() else '❌ لا'}")
-    await safe_reply(interaction, "\n".join(lines), ephemeral=True)
-
-
 # ---------- رد السلام التلقائي في الروم العام ----------
 # اذا احد قال السلام عليكم، البوت يرد عليه - بدون امر
 import time as _gtime
@@ -784,56 +680,13 @@ async def on_message(message):
                 _last_greet[key] = now
                 if is_yusuf and "السلام" in trigger:
                     await message.channel.send(f"وعليكم السلام ورحمة الله وبركاته 🌙 هلا يوسف نورت BLACK CITY 🔥")
-                    # اذا يوسف داخل روم صوتي، البوت يدخل ويرد عليه صوتيا
-                    if message.author.voice and message.author.voice.channel:
-                        await speak_in_voice(message.author, "وعليكم السلام ورحمة الله وبركاته هلا يوسف نورت بلاك سيتي")
                 elif is_yusuf and trigger in ("هلا", "هلا والله", "اهلا"):
                     await message.channel.send(f"هلا والله يوسف 🔥 نورت")
-                    if message.author.voice and message.author.voice.channel:
-                        await speak_in_voice(message.author, "هلا والله يوسف نورت")
                 else:
                     await message.channel.send(reply)
-                    # اذا اللي سلم داخل روم صوتي، البوت يرد عليه صوتيا بعد
-                    if "السلام" in trigger and message.author.voice and message.author.voice.channel:
-                        await speak_in_voice(message.author, "وعليكم السلام ورحمة الله وبركاته نورت بلاك سيتي")
                 break
     # لازم هذا السطر عشان اوامر ! تشتغل
     await bot.process_commands(message)
-
-
-
-# ---------- البوت يدخل الروم الصوتي بنفسه اول ما تدخل انت ----------
-@bot.event
-async def on_voice_state_update(member, before, after):
-    # لا يتفاعل مع نفسه
-    if member.bot:
-        return
-    # احد دخل روم صوتي جديد (ما كان داخل قبل)
-    if after.channel is not None and (before.channel is None or before.channel != after.channel):
-        vc = member.guild.voice_client
-        # اذا البوت مو داخل اي روم، يدخل روم اللي دخل
-        if vc is None or not vc.is_connected():
-            try:
-                vc = await after.channel.connect()
-                # سلم عليه صوتيا اول ما يدخل
-                is_yusuf = "يوسف" in member.display_name or "يوسف" in member.name or "yusuf" in member.name.lower() or "yusuf" in member.display_name.lower()
-                if is_yusuf:
-                    await speak_in_voice(member, "هلا يوسف نورت بلاك سيتي")  # ترجع (ok,reason) وتتجاهلها هنا
-                else:
-                    await speak_in_voice(member, f"هلا {member.display_name} نورت بلاك سيتي")
-            except Exception as e:
-                print(f"Auto-join failed: {e}")
-    # اذا طلع الكل من الروم، البوت يطلع معهم عشان ما يقعد لحاله
-    if before.channel is not None and after.channel is None:
-        vc = member.guild.voice_client
-        if vc and vc.is_connected() and vc.channel == before.channel:
-            # عد كم واحد باقي غير البوت
-            humans = [m for m in before.channel.members if not m.bot]
-            if len(humans) == 0:
-                try:
-                    await vc.disconnect()
-                except Exception:
-                    pass
 
 
 
