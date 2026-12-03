@@ -21,7 +21,11 @@ VIP_ROLE_4_ID = 1577394959328346213
 # 5) رتبة تحكم بنك المدينة - اللي يشوف قائمة بنك المدينة
 BANK_ADMIN_ROLE_ID = 1535471333780103252
 
-# 6) روم بنك المدينة الخاص - كليك يمين على الروم > نسخ المعرف
+# 6) رتبة الرقابة والتفتيش - اللي تستلم التكتات
+# كليك يمين على الرتبة > نسخ المعرف > الصقه هنا بدل الصفر
+TICKET_ADMIN_ROLE_ID = 1534398177191530607
+
+# 7) روم بنك المدينة الخاص - كليك يمين على الروم > نسخ المعرف
 CITY_BANK_CHANNEL_ID = 1535297338694701158
 
 # 7) روم الهويات - اختياري: اذا حطيت ايديه، /setup بيرسل قائمة الهويات هناك تلقائي
@@ -31,6 +35,32 @@ IDENTITY_CHANNEL_ID = 0
 # 8) روم البنك - اختياري: اذا حطيت ايديه، /setup بيرسل قائمة البنك هناك تلقائي
 # كليك يمين على روم البنك > نسخ المعرف - اذا ما تبيه اتركه 0
 BANK_CHANNEL_ID = 0
+
+# كتيقوري كل نوع - حط ايدي الكتيقوري هنا (اختياري) - اذا 0 يدور كتيقوري بنفس الاسم تلقائيا
+TICKET_CATEGORY_IDS = {"inquiry": 1577993733314445334, "buy": 1577994150324731976, "admin_report": 1577994233321750558, "player_report": 1577994282923458590, "programming": 1577994341362704448}
+def get_ticket_category(guild, ttype):
+    if guild is None: return None
+    cid = TICKET_CATEGORY_IDS.get(ttype, 0)
+    if cid:
+        c = guild.get_channel(cid)
+        if c: return c
+    label = TICKET_TYPES.get(ttype, {}).get("label", "")
+    for cat in guild.categories:
+        if label in cat.name or cat.name in label: return cat
+    return None
+TICKET_ADMIN_ROLE_NAME = "الرقابة والتفتيش"
+def get_ticket_role(guild):
+    if guild is None: return None
+    if TICKET_ADMIN_ROLE_ID:
+        r = guild.get_role(TICKET_ADMIN_ROLE_ID)
+        if r: return r
+    for r in guild.roles:
+        if "رقاب" in r.name and "تفتيش" in r.name: return r
+    return None
+    for r in guild.roles:
+        if "رقاب" in r.name and "تفتيش" in r.name: return r
+    if BANK_ADMIN_ROLE_ID: return guild.get_role(BANK_ADMIN_ROLE_ID)
+    return None
 
 # ---------- حفظ رومات الهويات والبنك - عشان ما يضيعون بعد اعادة التشغيل ----------
 import json as _json
@@ -431,7 +461,7 @@ async def on_ready():
     # فقط القوائم الدائمة اللي تنرسل بـ /سيتاب و /تكت تتسجل هنا
     # CharacterSelectView و BankCreateSelectView و DepositWithdrawView قوائم مؤقتة (تطلع مع كل رسالة) - لو سجلناها هنا تتكرر كل ضغطة مرتين
     bot.add_view(IdentityMenuView()); bot.add_view(BankMenuView()); bot.add_view(CityBankView()); bot.add_view(TicketPanelView())
-    bot.add_view(TicketControlView("0"))  # لتسجيل ازرار استلام/قفل التكتات القديمة بعد اعادة التشغيل
+    bot.add_view(TicketControlView("0")); bot.add_view(TicketRatingView("0"))  # لتسجيل ازرار استلام/قفل التكتات القديمة بعد اعادة التشغيل
     try:
         # مزامنة لسيرفرك مباشرة = تطلع الأوامر فورا (العالمية تاخذ ساعة)
         synced = await bot.tree.sync(guild=discord.Object(id=GUILD_ID))
@@ -699,6 +729,7 @@ TICKET_TYPES = {
     "inquiry": {"label": "استفسار عام", "desc": "استفسار عام", "emoji": "❓", "color": 0x5865F2},
     "buy": {"label": "شراء", "desc": "طلب شراء / متجر", "emoji": "🛒", "color": 0x57F287},
     "admin_report": {"label": "شكوى ضد إداري", "desc": "شكوى على كادر إداري", "emoji": "⚖️", "color": 0xFEE75C},
+    "programming": {"label": "تسجيل طلب البرمجة", "desc": "طلب برمجة / سكربت", "emoji": "💻", "color": 0x9B59B6},
     "player_report": {"label": "شكوى ضد لاعب", "desc": "شكوى على لاعب", "emoji": "🚨", "color": 0xED4245},
 }
 def ticket_data():
@@ -739,17 +770,29 @@ class TicketDetailModal(discord.ui.Modal):
         if BANK_ADMIN_ROLE_ID:
             role = guild.get_role(BANK_ADMIN_ROLE_ID)
             if role: overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+        if TICKET_ADMIN_ROLE_ID:
+            trole2 = guild.get_role(TICKET_ADMIN_ROLE_ID)
+            if trole2: overwrites[trole2] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
         name = f"🎫・{info['label']}-{interaction.user.name}".lower().replace(" ", "-")[:90]
         try:
-            ch = await guild.create_text_channel(name, overwrites=overwrites, reason=f"تذكرة {info['label']} - {interaction.user}")
+            cat = get_ticket_category(guild, self.ttype)
+            ch = await guild.create_text_channel(name, category=cat, overwrites=overwrites, reason=f"تذكرة {info['label']} - {interaction.user}")
         except Exception as e:
             await safe_reply(interaction, f"❌ ما قدرت انشئ روم التذكرة. تأكد البوت عنده صلاحية Manage Channels.\n{e}", ephemeral=True); return
         key = str(ch.id)
         d["tickets"][key] = {"owner": interaction.user.id, "owner_name": interaction.user.display_name, "type": self.ttype, "status": "open", "handler": None, "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
         save_data(d)
-        emb = discord.Embed(title=f"{info['emoji']} تذكرة {info['label']} - BLACK CITY", description=f"**صاحب التذكرة:** {interaction.user.mention}\n**النوع:** {info['label']}\n**التفاصيل:**\n{self.detail.value}\n\n⏳ انتظر الادارة، بيردون عليك هنا.", color=info["color"])
-        emb.set_footer(text="BLACK CITY • اضغط استلام عشان تنحسب لك نقطة")
-        await ch.send(content=f"{interaction.user.mention} | <@&{BANK_ADMIN_ROLE_ID}>" if BANK_ADMIN_ROLE_ID else interaction.user.mention, embed=emb, view=TicketControlView(key))
+        trole = get_ticket_role(guild)
+        emb = discord.Embed(title="تذكرة جديدة", description="تذكرة جديدة في BLACK CITY", color=info["color"])
+        emb.add_field(name="صاحب التذكرة", value=interaction.user.mention, inline=True)
+        emb.add_field(name="نوع التذكرة", value=info["label"], inline=True)
+        emb.add_field(name="الحالة", value="قيد الانتظار", inline=True)
+        emb.add_field(name="التفاصيل", value=self.detail.value, inline=False)
+        emb.add_field(name="ملاحظة", value="فريق الرقابة والتفتيش بيرد عليك هنا قريبا", inline=False)
+        emb.set_footer(text="BLACK CITY  •  الرقابة والتفتيش")
+        emb.timestamp = datetime.datetime.now()
+        mention = interaction.user.mention + ('  ' + trole.mention if trole else '')
+        await ch.send(content=mention, embed=emb, view=TicketControlView(key))
         await safe_reply(interaction, f"✅ تم فتح تذكرتك {info['emoji']} **{info['label']}**\nروح هنا: {ch.mention}", ephemeral=True)
 
 class TicketSelect(discord.ui.Select):
@@ -761,6 +804,63 @@ class TicketSelect(discord.ui.Select):
 
 class TicketPanelView(discord.ui.View):
     def __init__(self): super().__init__(timeout=None); self.add_item(TicketSelect())
+
+class TicketRatingView(discord.ui.View):
+    def __init__(self, ticket_key):
+        super().__init__(timeout=None)
+        self.ticket_key = ticket_key
+    @discord.ui.button(label="1", style=discord.ButtonStyle.secondary, custom_id="rate_1")
+    async def r1(self, interaction, button):
+        await self._rate(interaction, 1)
+    @discord.ui.button(label="2", style=discord.ButtonStyle.secondary, custom_id="rate_2")
+    async def r2(self, interaction, button):
+        await self._rate(interaction, 2)
+    @discord.ui.button(label="3", style=discord.ButtonStyle.secondary, custom_id="rate_3")
+    async def r3(self, interaction, button):
+        await self._rate(interaction, 3)
+    @discord.ui.button(label="4", style=discord.ButtonStyle.secondary, custom_id="rate_4")
+    async def r4(self, interaction, button):
+        await self._rate(interaction, 4)
+    @discord.ui.button(label="5", style=discord.ButtonStyle.secondary, custom_id="rate_5")
+    async def r5(self, interaction, button):
+        await self._rate(interaction, 5)
+    async def _rate(self, interaction, stars):
+        if _already_seen(interaction):
+            return
+        d = ticket_data()
+        key = self.ticket_key if self.ticket_key != "0" else str(interaction.channel.id)
+        tk = d["tickets"].get(key)
+        if not tk:
+            await safe_reply(interaction, "التذكرة مو مسجلة.", ephemeral=True)
+            return
+        if interaction.user.id != tk.get("owner"):
+            await safe_reply(interaction, "التقييم بس لصاحب التذكرة.", ephemeral=True)
+            return
+        if tk.get("rated"):
+            await safe_reply(interaction, "قيّمت قبل كذا.", ephemeral=True)
+            return
+        tk["rated"] = stars
+        tk["status"] = "closed"
+        save_data(d)
+        handler_id = tk.get("handler")
+        avg_text = ""
+        if handler_id:
+            e = d["admin_points"].get(str(handler_id))
+            if e:
+                e.setdefault("ratings", []).append(stars)
+                e["avg_rating"] = round(sum(e["ratings"]) / len(e["ratings"]), 1)
+                save_data(d)
+                avg_text = " - متوسط تقييم الاداري صار " + str(e["avg_rating"])
+        await interaction.channel.send("شكرا على تقييمك: " + str(stars) + " من 5" + avg_text)
+        await safe_reply(interaction, "تم حفظ تقييمك، بيتم قفل التذكرة الحين.", ephemeral=True)
+        try:
+            await interaction.channel.edit(name="مغلقة-" + interaction.channel.name.replace("🎫・", "")[:80])
+            await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
+            m = interaction.guild.get_member(tk.get("owner"))
+            if m:
+                await interaction.channel.set_permissions(m, view_channel=False, send_messages=False)
+        except Exception:
+            pass
 
 class TicketControlView(discord.ui.View):
     def __init__(self, ticket_key): super().__init__(timeout=None); self.ticket_key = ticket_key
@@ -778,39 +878,46 @@ class TicketControlView(discord.ui.View):
         total, is_new = add_admin_point(interaction.user, self._key(interaction))
         tk["handler"] = interaction.user.id; save_data(d)
         if is_new:
-            await safe_reply(interaction, f"✅ **استلمت التذكرة** ✋\n⭐ انحسبت لك **+1 نقطة**\n📊 **اجمالي نقاطك = {total}**", ephemeral=False)
+            emb2 = discord.Embed(title="تم استلام التذكرة", description="انحسبت لك +1 نقطة", color=0x57F287)
+            emb2.set_footer(text="BLACK CITY • الرقابة والتفتيش")
+            await safe_reply(interaction, embed=emb2, ephemeral=False)
         else:
             await safe_reply(interaction, f"✅ انت مستلم هالتذكرة already.\n📊 **اجمالي نقاطك = {total}**", ephemeral=True)
     @discord.ui.button(label="قفل التذكرة", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="ticket_close")
     async def close(self, interaction, button):
-        if _already_seen(interaction): return
-        d = ticket_data(); tk = d["tickets"].get(self._key(interaction))
-        if not tk: await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True); return
-        tk["status"] = "closed"; save_data(d)
-        emb = discord.Embed(title="🔒 تم قفل التذكرة", description=f"قفلها: {interaction.user.mention}", color=0xED4245)
-        await interaction.channel.send(embed=emb)
-        try:
-            await interaction.channel.edit(name="🔒・مغلقة-" + interaction.channel.name.replace("🎫・", "")[:80])
-            await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
-            if tk.get("owner"):
-                m = interaction.guild.get_member(tk["owner"])
-                if m: await interaction.channel.set_permissions(m, view_channel=False, send_messages=False)
-        except Exception: pass
-        await safe_reply(interaction, "🔒 تم قفل التذكرة.", ephemeral=True)
+        if _already_seen(interaction):
+            return
+        d = ticket_data()
+        tk = d["tickets"].get(self._key(interaction))
+        if not tk:
+            await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True)
+            return
+        tk["status"] = "waiting_rating"
+        save_data(d)
+        emb = discord.Embed(title="تم انهاء التذكرة - قيّم تجربتك", description="قبل ما نقفلها نهائيا، قيّم الاداري اللي خدمك من 1 الى 5", color=0xFEE75C)
+        emb.set_footer(text="BLACK CITY • الرقابة والتفتيش")
+        await interaction.channel.send(embed=emb, view=TicketRatingView(self._key(interaction)))
+        await safe_reply(interaction, "ارسلت طلب التقييم لصاحب التذكرة، بعد تقييمه بتتقفل.", ephemeral=True)
 
 @bot.tree.command(name="تكت", description="ارسال لوحة التكتات (استفسار / شراء / شكوى) - للأدمن بس")
 async def slash_ticket_panel(interaction: discord.Interaction):
     if not interaction.user.guild_permissions.administrator:
         await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
-    emb = discord.Embed(title="🎫 نظام التكتات - BLACK CITY", description="اختر نوع التذكرة من القائمة تحت 👇\n\n❓ **استفسار عام** - استفسار عام\n🛒 **شراء** - طلب شراء / متجر\n⚖️ **شكوى ضد إداري** - شكوى على كادر إداري\n🚨 **شكوى ضد لاعب** - شكوى على لاعب", color=0x111111)
-    emb.set_footer(text="BLACK CITY • ردنا بيكون في روم خاص فيك")
+    emb = discord.Embed(title="🎫  مركز التكتات  •  BLACK CITY", description="اهلا فيك في مركز التكتات - اختر نوع تذكرتك من القائمة تحت", color=0xF5C518)
+    emb.add_field(name="استفسار عام", value="عندك سؤال؟ اسألنا هنا", inline=True)
+    emb.add_field(name="شراء", value="طلب شراء من المتجر", inline=True)
+    emb.add_field(name="شكوى ضد اداري", value="شكوى على كادر اداري", inline=True)
+    emb.add_field(name="شكوى ضد لاعب", value="شكوى على لاعب", inline=True)
+    emb.add_field(name="تسجيل طلب البرمجة", value="طلب برمجة / سكربت", inline=True)
+    emb.add_field(name="قبل ما تفتح", value="لا تفتح تذكرتين لنفس الموضوع - اكتب كل التفاصيل - فريق الرقابة والتفتيش هو اللي بيرد عليك", inline=False)
+    emb.set_footer(text="BLACK CITY  •  الرقابة والتفتيش")
     await safe_reply(interaction, embed=emb, view=TicketPanelView(), ephemeral=False)
 
 @bot.tree.command(name="نقاطي", description="تشوف كم نقطة جمعت من التكتات")
 async def slash_my_points(interaction: discord.Interaction):
     d = ticket_data(); e = d["admin_points"].get(str(interaction.user.id))
     if not e: await safe_reply(interaction, "⭐ ما عندك نقاط للحين. استلم تذكرة بزر **استلام التذكرة** عشان تنحسب لك نقطة.", ephemeral=True); return
-    await safe_reply(interaction, f"⭐ **نقاطك:** {e['points']}\n🎫 **عدد التكتات اللي استلمتها:** {len(e['tickets'])}\n📊 **اجمالي النقاط = {e['points']}**", ephemeral=True)
+    await safe_reply(interaction, f"⭐ **نقاطك:** {e['points']} | تقييمك: {e.get('avg_rating', '-')} من 5\n🎫 **عدد التكتات اللي استلمتها:** {len(e['tickets'])}\n📊 **اجمالي النقاط = {e['points']}**", ephemeral=True)
 
 @bot.tree.command(name="لوحة_النقاط", description="ترتيب الإداريين حسب نقاط التكتات")
 async def slash_leaderboard(interaction: discord.Interaction):
