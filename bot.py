@@ -896,7 +896,11 @@ class TicketControlView(discord.ui.View):
         if tk.get("handler") and tk["handler"] != interaction.user.id:
             await safe_reply(interaction, f"❌ هالتذكرة مستلمها <@{tk['handler']}>.", ephemeral=True); return
         total, is_new = add_admin_point(interaction.user, self._key(interaction))
-        tk["handler"] = interaction.user.id; save_data(d)
+        # مهم: add_admin_point حفظ نسخة جديدة من الملف، فلا نحفظ النسخة القديمة d فوقها (كانت تمسح النقطة!)
+        # نعيد تحميل البيانات الطازجة ثم نحط المستلم ونحفظ
+        d = ticket_data(); tk = d["tickets"].get(self._key(interaction))
+        if tk:
+            tk["handler"] = interaction.user.id; save_data(d)
         if is_new:
             emb2 = discord.Embed(title="تم استلام التذكرة", description="انحسبت لك +1 نقطة", color=0x57F287)
             emb2.set_footer(text="BLACK CITY • الرقابة والتفتيش")
