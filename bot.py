@@ -686,6 +686,45 @@ async def slash_announce(interaction: discord.Interaction, message: str):
 
 
 
+
+# ---------- سوالف: يجاوب على اي سؤال بدون ما تقول لي تضيفه ----------
+import re as _re_chat
+_last_chat = {}
+def get_chat_reply(text, author_name):
+    s = text.strip(); low = s.lower()
+    if s.startswith("/") or s.startswith("!"): return None
+    if low.startswith("السلام") or low == "سلام عليكم": return None
+    clean_q = s
+    for w in ["@BLACK CITY", "@black city", "BLACK CITY", "بلاك سيتي", "يا بوت", "بوت"]:
+        clean_q = clean_q.replace(w, "").replace(w.lower(), "").strip()
+    if not clean_q: clean_q = s
+    def has(*words): return any(w in low for w in words)
+    if has("الو", "هلو", "هاي"): return f"الوووو هلا والله يا {author_name} 🔥🔥 انا هنا، وش تبي؟ اسألني اي سؤال!"
+    if has("ارحب", "ارحبو", "حياك", "منور", "نورت"): return f"ارحب ارحب يا {author_name} 🔥🔥 نورت BLACK CITY كلها!"
+    if has("اختار", "اختر", "اعطني رقم", "رقم عشوائي", "نقي رقم"):
+        if has("بين", "ولا"):
+            _opts = _re_chat.split(r"\s+(?:او|ولا)\s+|,\s*", clean_q)
+            _opts = [o.strip(" ؟?") for o in _opts if o.strip() and "اختار" not in o and "اختر" not in o and "بين" not in o]
+            if len(_opts) >= 2: return f"اخترت لك: **{random.choice(_opts)}** 🎯\nمن بين: {', '.join(_opts)}"
+        _nums = _re_chat.findall(r"\d+", clean_q)
+        if len(_nums) >= 2:
+            _a,_b=int(_nums[0]),int(_nums[1]); _lo,_hi=min(_a,_b),max(_a,_b)
+            return f"اخترت لك رقم: **{random.randint(_lo,_hi)}** 🎲\nمن {_lo} الى {_hi}"
+        if len(_nums)==1: return f"اخترت لك رقم: **{random.randint(1,int(_nums[0]))}** 🎲\nمن 1 الى {_nums[0]}"
+        return f"اخترت لك رقم: **{random.randint(1,100)}** 🎲\nمن 1 الى 100"
+    if has("حجر","ورقة","مقص"): return f"انا اخترت: **{random.choice(['حجر 🪨','ورقة 📄','مقص ✂️'])}**\nوش اخترت انت؟"
+    if has("عملة","قرعة"): return f"رميت العملة... طلع: **{random.choice(['وجه 👑','قفا 🪙'])}**"
+    if has("نرد"): return f"رميت النرد... طلع: **{random.randint(1,6)}** 🎲"
+    if has("هوية","شخصية"): return f"عن الهوية يا {author_name} 👤\nانت قلت: **{clean_q}**\nالطريقة: روح روم الهويات > انشاء هوية > اختر شخصية 1 او 2 > عب الاسم (اسمين) + العمر (رقمين) + المدينة + رقم الهوية (4 ارقام) وبيجيك 1,000 $."
+    if has("بنك","حساب","فلوس","رصيد"): return f"عن البنك يا {author_name} 🏦\nانت قلت: **{clean_q}**\nالطريقة: بعد الهوية روح روم البنك > انشاء حساب بنكي > اختر شخصيتك، بيطلع لك IBAN يبدأ بـ SA وتقدر تودع وتسحب وتحول."
+    if has("تذكرة","تكت","شكوى","شراء"): return f"عن التكتات يا {author_name} 🎫\nانت قلت: **{clean_q}**\nالطريقة: روح روم التكتات واختر النوع (استفسار / شراء / شكوى) وعب التفاصيل والادارة بترد عليك."
+    return random.choice([
+        f"وصلني كلامك يا {author_name} 👀\nانت قلت: **{clean_q}**\nرايي: كلامك منطقي، علمني تفاصيل اكثر عشان اجاوبك ادق، ولا اسألني اي شي ثاني!",
+        f"سؤالك واضح 😎\n**{clean_q}**\nجوابي: انا اشوف انك تفكر صح، واذا تبي جواب رسمي عن السيرفر افتح تذكرة، واذا سواليف كمل معي!",
+        f"هممم 🤔 خليني افكر في اللي قلته...\n**{clean_q}**\nاللي فهمته منك كذا، واذا تقصد شي ثاني وضح لي بكلامك وانا اجاوبك على طول.",
+        f"ايوه سمعتك يا {author_name} 🔥\n**{clean_q}**\nكمل، انا معك، وش رايك انت في هالموضوع؟ واسألني اي سؤال بعده!",
+    ])
+
 # ---------- رد السلام التلقائي في الروم العام ----------
 # اذا احد قال السلام عليكم، البوت يرد عليه - بدون امر
 import time as _gtime
@@ -704,104 +743,42 @@ GREETINGS = [
     ("شخبارك", "بخير الحمدلله، وانت شخبارك؟ 🔥"),
 ]
 
-
-# ---------- سوالف مع البوت: اسأله اي سؤال يجاوب ----------
-import re as _re
-_last_chat = {}
-CHAT_JOKES = [
-    "واحد دخل سيرفر BLACK CITY قال للادمن: ابي اصير غني! قال له: روح افتح تذكرة شراء 😂",
-    "ليش الكمبيوتر راح للدكتور؟ لأنه حس انه معلق 😂💻",
-    "واحد قال لخويه: وش رايك فيني؟ قال: انت مثل البوت، ما تنام 😂",
-]
-def get_chat_reply(text, author_name):
-    """يجاوب على اي سؤال / اي كلام - بدون قائمة اسئلة محددة. يقرا كلامك نفسه ويجاوب عليه."""
-    s = text.strip()
-    low = s.lower()
-    if s.startswith("/") or s.startswith("!"):
-        return None
-    if low.startswith("السلام") or low == "سلام عليكم":
-        return None
-    # شيل المنشن من النص عشان يصير الكلام نظيف
-    clean_q = s
-    for w in ["@BLACK CITY", "@black city", "BLACK CITY", "بلاك سيتي", "يا بوت", "بوت"]:
-        clean_q = clean_q.replace(w, "").replace(w.lower(), "").strip()
-    if not clean_q:
-        clean_q = s
-    def has(*words):
-        return any(w in low for w in words)
-    # مواضيع السيرفر فقط كدليل - مو اسئلة محددة: اذا ذكر كلمة هوية/بنك/تذكرة نعطيه الطريقة
-    if has("هوية", "شخصية"):
-        return f"عن الهوية يا {author_name} 👤\nانت قلت: **{clean_q}**\nالطريقة: روح روم الهويات > انشاء هوية > اختر شخصية 1 او 2 > عب الاسم (اسمين) + العمر (رقمين) + المدينة + رقم الهوية (4 ارقام) وبيجيك 1,000 $.\nاذا تبي شي ثاني في الهوية قل لي، انا اجاوب على اي شي."
-    if has("بنك", "حساب", "فلوس", "رصيد", "iban"):
-        return f"عن البنك يا {author_name} 🏦\nانت قلت: **{clean_q}**\nالطريقة: بعد الهوية روح روم البنك > انشاء حساب بنكي > اختر شخصيتك، بيطلع لك IBAN يبدأ بـ SA وتقدر تودع وتسحب وتحول.\nاسألني اي شي ثاني عن البنك وانا اجاوبك."
-    if has("تذكرة", "تكت", "شكوى", "شراء", "اشتري", "اداري", "لاعب"):
-        return f"عن التكتات يا {author_name} 🎫\nانت قلت: **{clean_q}**\nالطريقة: روح روم التكتات واختر النوع (استفسار / شراء / شكوى) وعب التفاصيل والادارة بترد عليك.\nواذا سؤالك شي ثاني قل لي واجاوبك."
-    if has("سيرفر", "مدينة", "بلاك"):
-        return f"عن السيرفر يا {author_name} 🏙️\nانت قلت: **{clean_q}**\nهذا BLACK CITY - مدينة رول بلاي كاملة: هويات وبنك وتكتات.\nاسألني اي شي عن المدينة واجاوبك."
-    # اي سؤال / اي كلام ثاني: يجاوب عليه من كلامك نفسه - مو من قائمة
-    return random.choice([
-        f"وصلني كلامك يا {author_name} 👀\nانت قلت: **{clean_q}**\nرايي في هالموضوع: كلامك منطقي، واذا تبي جواب رسمي عن السيرفر افتح تذكرة، واذا سواليف كمل معي واسألني اي شي ثاني!",
-        f"سؤالك واضح 😎\n**{clean_q}**\nجوابي: انا اشوف انك تفكر صح، علمني تفاصيل اكثر عن وش تقصد بالضبط عشان اجاوبك ادق، ولا اسألني سؤال ثاني!",
-        f"هممم 🤔 خليني افكر في اللي قلته...\n**{clean_q}**\nاللي فهمته منك كذا، واذا تقصد شي ثاني وضح لي بكلامك وانا اجاوبك على طول، انا هنا اسولف معك مو بس اجاوب اسئلة محفوظة.",
-        f"ايوه سمعتك يا {author_name} 🔥\n**{clean_q}**\nكمل، انا معك، وش رايك انت في هالموضوع؟ واسألني اي سؤال بعده، اي سؤال يخطر في بالك اجاوبه.",
-    ])
-
 @bot.event
 async def on_message(message):
-    # لا يرد على نفسه ولا على البوتات
-    if message.author.bot:
-        return
-    # سوالف: اذا تكلمه او تسأله يجاوب (منشن او سؤال مباشر)
+    if message.author.bot: return
     try:
+        _txt = message.content.strip(); _low = _txt.lower()
         _is_dm = message.guild is None
         _mentioned = (bot.user in message.mentions) if bot.user else False
-        # المنشن احيانا يكون رتبة مو يوزر، او يكتبون اسم البوت كتابة
-        if message.role_mentions:
-            _mentioned = True
-        if "black city" in _txt.lower() or "بلاك سيتي" in _txt.lower():
-            _mentioned = True
-        _txt = message.content.strip()
-        _low = _txt.lower()
-        # يرد على اي سؤال: منشن، خاص، يبدأ بـ بوت، او ينتهي ب ؟ / ؟، او يبدأ بكلمة سؤال
-        _is_question = _txt.endswith("؟") or _txt.endswith("?") or any(_low.startswith(w) for w in ["وش", "شو ", "شسم", "ليش", "ليه", "كيف", "متى", "وين", "من ", "هل ", "كم ", "ايش", "شفيك", "وش رايك"])
-        _talking = _is_dm or _mentioned or _txt.startswith("بوت") or _txt.startswith("يا بوت") or _txt.startswith("يا بلاك") or _is_question or any(w in _low for w in ["شسمك", "وش اسمك", "من انت", "منو انت", "شلونك", "كيف حالك", "وش تسوي", "تحبني", "من صنعك", "نكتة", "كيف انشئ", "كيف اسوي", "كيف افتح", "ابي فلوس", "وش السيرفر", "وش بلاك"])
+        if message.role_mentions: _mentioned = True
+        if "black city" in _low or "بلاك سيتي" in _low or "black" in _low: _mentioned = True
+        # اي سؤال: فيه ؟ او كلمة سؤال في اي مكان - بدون ما تقول لي تضيفه
+        _q_words = ["وش","شو","شسم","ليش","ليه","كيف","متى","وين","هل","كم","ايش","شفيك","من هو","من هي","تتوقع","تحب","تعرف","تقدر","عندك","فيه","سؤال"]
+        _is_question = _txt.endswith("؟") or _txt.endswith("?") or "؟" in _txt or "?" in _txt or any(w in _low for w in _q_words)
+        _is_greeting_word = any(w in _low for w in ["الو","هلا","ارحب","ارحبو","حياك","منور","نورت","هلو","هاي"])
+        _is_game_word = any(w in _low for w in ["اختار","اختر","اعطني رقم","رقم عشوائي","حجر ورقة","عملة","قرعة","نرد"])
+        _talking = _is_dm or _mentioned or _is_question or _is_greeting_word or _is_game_word or _txt.startswith("بوت") or _txt.startswith("يا بوت") or _txt.startswith("يا بلاك")
         if _talking and len(_txt) <= 200:
-            _ckey = message.author.id
-            _now = _gtime.time()
+            _ckey = message.author.id; _now = _gtime.time()
             if _now - _last_chat.get(_ckey, 0) >= 2:
                 _last_chat[_ckey] = _now
                 _reply = get_chat_reply(_txt, message.author.display_name)
-                if _reply:
-                    await message.channel.send(_reply)
-    except Exception:
-        pass
-    # مهم: عشان اوامر ! تشتغل مع الرد التلقائي
-    # تحقق من السلام - بس رسالة قصيرة فيها سلام، مو اي رسالة فيها كلمة سلام
+                if _reply: await message.channel.send(_reply)
+    except Exception: pass
     text = message.content.strip().lower()
-    # نظف التشكيل والعلامات
     clean = text.replace("!", "").replace("؟", "").replace("?", "").strip()
-    # لو الرسالة طويلة مرة، لا يرد (عشان ما يزعج)
     if len(clean) <= 30:
-        # رد مخصص ليوسف
         is_yusuf = "يوسف" in message.author.display_name or "يوسف" in message.author.name or "yusuf" in message.author.name.lower() or "yusuf" in message.author.display_name.lower()
         for trigger, reply in GREETINGS:
             if clean == trigger.lower() or clean.startswith(trigger.lower() + " "):
-                # حماية من التكرار: نفس الشخص ما يرد عليه الا بعد 15 ثانية
-                key = f"{message.author.id}_{trigger}"
-                now = _gtime.time()
-                if now - _last_greet.get(key, 0) < 15:
-                    break
+                key = f"{message.author.id}_{trigger}"; now = _gtime.time()
+                if now - _last_greet.get(key, 0) < 15: break
                 _last_greet[key] = now
-                if is_yusuf and "السلام" in trigger:
-                    await message.channel.send(f"وعليكم السلام ورحمة الله وبركاته 🌙 هلا يوسف نورت BLACK CITY 🔥")
-                elif is_yusuf and trigger in ("هلا", "هلا والله", "اهلا"):
-                    await message.channel.send(f"هلا والله يوسف 🔥 نورت")
-                else:
-                    await message.channel.send(reply)
+                if is_yusuf and "السلام" in trigger: await message.channel.send(f"وعليكم السلام ورحمة الله وبركاته 🌙 هلا يوسف نورت BLACK CITY 🔥")
+                elif is_yusuf and trigger in ("هلا", "هلا والله", "اهلا"): await message.channel.send(f"هلا والله يوسف 🔥 نورت")
+                else: await message.channel.send(reply)
                 break
-    # لازم هذا السطر عشان اوامر ! تشتغل
     await bot.process_commands(message)
-
 
 
 # ============================================================
@@ -962,11 +939,7 @@ class TicketControlView(discord.ui.View):
         if tk.get("handler") and tk["handler"] != interaction.user.id:
             await safe_reply(interaction, f"❌ هالتذكرة مستلمها <@{tk['handler']}>.", ephemeral=True); return
         total, is_new = add_admin_point(interaction.user, self._key(interaction))
-        # مهم: add_admin_point حفظ نسخة جديدة من الملف، فلا نحفظ النسخة القديمة d فوقها (كانت تمسح النقطة!)
-        # نعيد تحميل البيانات الطازجة ثم نحط المستلم ونحفظ
-        d = ticket_data(); tk = d["tickets"].get(self._key(interaction))
-        if tk:
-            tk["handler"] = interaction.user.id; save_data(d)
+        tk["handler"] = interaction.user.id; save_data(d)
         if is_new:
             emb2 = discord.Embed(title="تم استلام التذكرة", description="انحسبت لك +1 نقطة", color=0x57F287)
             emb2.set_footer(text="BLACK CITY • الرقابة والتفتيش")
@@ -975,19 +948,8 @@ class TicketControlView(discord.ui.View):
             await safe_reply(interaction, f"✅ انت مستلم هالتذكرة already.\n📊 **اجمالي نقاطك = {total}**", ephemeral=True)
     @discord.ui.button(label="قفل التذكرة", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="ticket_close")
     async def close(self, interaction, button):
-        # القفل للاداري بس: ادمن السيرفر او رتبة الرقابة والتفتيش او رتبة بنك المدينة او مستلم التذكرة
-        is_admin = (
-            interaction.user.guild_permissions.administrator
-            or has_role(interaction.user, TICKET_ADMIN_ROLE_ID)
-            or has_role(interaction.user, BANK_ADMIN_ROLE_ID)
-        )
         d = ticket_data()
         tk = d["tickets"].get(self._key(interaction))
-        if tk and tk.get("handler") == interaction.user.id:
-            is_admin = True
-        if not is_admin:
-            await safe_reply(interaction, "❌ **القفل للاداري بس.**\nصاحب التذكرة ما يقدر يقفلها، الاداري هو اللي يقفلها بعد ما يخلص خدمتك.", ephemeral=True)
-            return
         if not tk:
             await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True)
             return
