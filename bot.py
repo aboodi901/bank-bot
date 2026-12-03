@@ -690,6 +690,7 @@ async def slash_announce(interaction: discord.Interaction, message: str):
 # ---------- سوالف: يجاوب على اي سؤال بدون ما تقول لي تضيفه ----------
 import re as _re_chat
 _last_chat = {}
+_seen_msg_ids = set()
 
 _JOKES = [
 "واحد قال لخويه: وش رايك فيني؟ قال: انت مثل البوت، ما تنام 😂",
@@ -762,6 +763,9 @@ def get_chat_reply(text, author_name):
         clean_q = clean_q.replace(w, "").replace(w.lower(), "").strip()
     if not clean_q: clean_q = s
     def has(*words): return any(w in low for w in words)
+    # كيف الحال / كيفك / شلونك: يجاوب بخير مباشرة، مو رد عام
+    if has("كيف الحال", "كيف حالك", "كيفك", "شلونك", "شخبارك", "اخبارك", "كيف الحال"):
+        return f"بخير الحمدلله يا {author_name} 🌙 وانت كيف حالك؟\nعلمني وش تبي تسوي اليوم؟"
     # --- اوامر حقيقية تنفذ، مو رد عام ---
     import re as _re_cmd
     _say = _re_cmd.match(r"^(?:قول|قل|كرر|عيد|انطق)\s+(.+)$", clean_q.strip(), _re_cmd.IGNORECASE)
@@ -823,7 +827,7 @@ def get_chat_reply(text, author_name):
     if has("هوية","شخصية"): return f"عن الهوية يا {author_name} 👤\nانت قلت: **{clean_q}**\nالطريقة: روح روم الهويات > انشاء هوية > اختر شخصية 1 او 2 > عب الاسم (اسمين) + العمر (رقمين) + المدينة + رقم الهوية (4 ارقام) وبيجيك 1,000 $."
     if has("بنك","حساب","فلوس","رصيد"): return f"عن البنك يا {author_name} 🏦\nانت قلت: **{clean_q}**\nالطريقة: بعد الهوية روح روم البنك > انشاء حساب بنكي > اختر شخصيتك، بيطلع لك IBAN يبدأ بـ SA وتقدر تودع وتسحب وتحول."
     if has("تذكرة","تكت","شكوى","شراء"): return f"عن التكتات يا {author_name} 🎫\nانت قلت: **{clean_q}**\nالطريقة: روح روم التكتات واختر النوع (استفسار / شراء / شكوى) وعب التفاصيل والادارة بترد عليك."
-    # --- يجاوب مباشرة، ما يرجع يسألك "علمني تفاصيل" ---
+    # --- يجاوب مباشرة، ما يرجع يسألك ---
     # هل فلان ذكر او لا؟ / فلان ولد ولا بنت؟
     import re as _re_g
     _m = _re_g.search(r"هل\s+(\S+)\s+(?:ذكر|ولد)", clean_q)
@@ -862,10 +866,10 @@ def get_chat_reply(text, author_name):
     if has("وش", "وين", "متى", "كيف", "ليش", "ليه", "كم"):
         return random.choice([
             f"**{clean_q}**\nجوابي: انا اشوف كذا، والراي الصح يعتمد على الموقف، بس بشكل عام اللي قلته منطقي.",
-            f"**{clean_q}**\nالجواب: ايه، هذا هو الصح في الغالب. واذا تقصد شي محدد في السيرفر قل لي وش هو واعلمك.",
+            f"**{clean_q}**\nالجواب: ايه، هذا هو الصح في الغالب.",
             f"**{clean_q}**\nانا اقول: نعم، كلامك صحيح. وش رايك انت؟",
         ])
-    # اي كلام ثاني: رد مباشر بدون "علمني تفاصيل"
+    # اي كلام ثاني: رد مباشر
     return random.choice([
         f"سمعتك يا {author_name} 🔥\n**{clean_q}**\nكلامك حلو، وانا معك فيه!",
         f"ايوه يا {author_name} 😎\n**{clean_q}**\nانا اشوف انك صح، كمل!",
@@ -893,6 +897,12 @@ GREETINGS = [
 @bot.event
 async def on_message(message):
     if message.author.bot: return
+    # منع الرد مرتين على نفس الرسالة
+    if message.id in _seen_msg_ids:
+        return
+    _seen_msg_ids.add(message.id)
+    if len(_seen_msg_ids) > 500:
+        _seen_msg_ids.clear()
     _chat_replied = False
     try:
         _txt = message.content.strip(); _low = _txt.lower()
