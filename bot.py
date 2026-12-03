@@ -1,6 +1,6 @@
 import discord
 from discord.ext import commands
-import json, os, random, datetime
+import json, os, random, datetime, asyncio, time as _time
 
 # ============================================================
 #  BLACK CITY - البوت الكامل 24 ساعة
@@ -37,9 +37,14 @@ IDENTITY_CHANNEL_ID = 0
 BANK_CHANNEL_ID = 0
 
 # كتيقوري كل نوع - حط ايدي الكتيقوري هنا (اختياري) - اذا 0 يدور كتيقوري بنفس الاسم تلقائيا
-TICKET_CATEGORY_IDS = {"inquiry": 1577993733314445334, "buy": 1577994150324731976, "admin_report": 1577994233321750558, "player_report": 1577994282923458590, "programming": 1577994341362704448}
+TICKET_CATEGORY_ID = 1577993733314445334  # كتيقوري واحد بس لكل التكتات
+TICKET_CATEGORY_IDS = {"inquiry": TICKET_CATEGORY_ID, "buy": TICKET_CATEGORY_ID, "admin_report": TICKET_CATEGORY_ID, "player_report": TICKET_CATEGORY_ID, "programming": TICKET_CATEGORY_ID}
 def get_ticket_category(guild, ttype):
     if guild is None: return None
+    # كتيقوري واحد لكل التكتات
+    c = guild.get_channel(TICKET_CATEGORY_ID)
+    if c: return c
+    return None
     cid = TICKET_CATEGORY_IDS.get(ttype, 0)
     if cid:
         c = guild.get_channel(cid)
@@ -208,7 +213,7 @@ class CharacterSelectView(discord.ui.View):
     @discord.ui.button(label="شخصية 4 🔒", style=discord.ButtonStyle.secondary, custom_id="char_4")
     async def c4(self, interaction, button): await self._h(interaction, 4)
     async def _h(self, interaction, slot):
-        if _already_seen(interaction): return
+        # لا نستخدم _already_seen هنا: ديسكورد يعيد نفس الضغطة بنفس الايدي اذا تأخر الرد، وحجبها كان يخلي المستخدم يضغط مرتين
         if slot == 3 and not has_role(interaction.user, VIP_ROLE_3_ID):
             await safe_reply(interaction, "🔒 **شخصية 3 مقفلة**\nتحتاج رتبة شخصية 3 عشان تفتحها.", ephemeral=True); return
         if slot == 4 and not has_role(interaction.user, VIP_ROLE_4_ID):
@@ -286,7 +291,7 @@ class BankCreateSelectView(discord.ui.View):
     @discord.ui.button(label="شخصية 4 🔒", style=discord.ButtonStyle.secondary, custom_id="bchar_4")
     async def b4(self, interaction, button): await self._h(interaction, 4)
     async def _h(self, interaction, slot):
-        if _already_seen(interaction): return
+        # لا نستخدم _already_seen هنا: ديسكورد يعيد نفس الضغطة بنفس الايدي اذا تأخر الرد، وحجبها كان يخلي المستخدم يضغط مرتين
         if slot == 3 and not has_role(interaction.user, VIP_ROLE_3_ID):
             await safe_reply(interaction, "🔒 شخصية 3 مقفلة - تحتاج رتبة شخصية 3.", ephemeral=True); return
         if slot == 4 and not has_role(interaction.user, VIP_ROLE_4_ID):
@@ -621,10 +626,21 @@ async def slash_set_bank_room_en(interaction: discord.Interaction):
 async def slash_set_identity_room_en(interaction: discord.Interaction):
     await slash_set_identity_room.callback(interaction)
 
+_last_broadcast = {}
+async def _is_dup_broadcast(user_id, message):
+    key = (user_id, message.strip())
+    now = _time.time()
+    if key in _last_broadcast and now - _last_broadcast[key] < 120:
+        return True
+    _last_broadcast[key] = now
+    return False
+
 # ---------- ارسال رسالة للجميع بالخاص ----------
 @bot.tree.command(name="broadcast", description="ارسال رسالة للكل بالخاص DM - للأدمن بس")
 @discord.app_commands.describe(message="نص الرسالة اللي تبي ترسلها للكل بالخاص")
 async def slash_broadcast(interaction: discord.Interaction, message: str):
+    if await _is_dup_broadcast(interaction.user.id, message):
+        return
     if not interaction.user.guild_permissions.administrator:
         await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
     await safe_reply(interaction, "📤 جاري ارسال الرسالة للكل بالخاص... بياخذ شوي وقت.", ephemeral=True)
@@ -647,6 +663,8 @@ async def slash_broadcast(interaction: discord.Interaction, message: str):
 @bot.tree.command(name="announce", description="ارسال اعلان للكل بالخاص + في الروم - للأدمن بس")
 @discord.app_commands.describe(message="نص الاعلان")
 async def slash_announce(interaction: discord.Interaction, message: str):
+    if await _is_dup_broadcast(interaction.user.id, message):
+        return
     if not interaction.user.guild_permissions.administrator:
         await safe_reply(interaction, "❌ هذا الامر بس للأدمن.", ephemeral=True); return
     await safe_reply(interaction, "📤 جاري الارسال...", ephemeral=True)
@@ -825,8 +843,6 @@ class TicketRatingView(discord.ui.View):
     async def r5(self, interaction, button):
         await self._rate(interaction, 5)
     async def _rate(self, interaction, stars):
-        if _already_seen(interaction):
-            return
         d = ticket_data()
         key = self.ticket_key if self.ticket_key != "0" else str(interaction.channel.id)
         tk = d["tickets"].get(key)
@@ -852,13 +868,18 @@ class TicketRatingView(discord.ui.View):
                 save_data(d)
                 avg_text = " - متوسط تقييم الاداري صار " + str(e["avg_rating"])
         await interaction.channel.send("شكرا على تقييمك: " + str(stars) + " من 5" + avg_text)
-        await safe_reply(interaction, "تم حفظ تقييمك، بيتم قفل التذكرة الحين.", ephemeral=True)
+        await safe_reply(interaction, "تم حفظ تقييمك، بيتم حذف روم التذكرة كامل بعد 5 ثواني.", ephemeral=True)
+        # حذف التذكرة من البيانات + حذف الروم كامل بعد 5 ثواني
         try:
-            await interaction.channel.edit(name="مغلقة-" + interaction.channel.name.replace("🎫・", "")[:80])
-            await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
-            m = interaction.guild.get_member(tk.get("owner"))
-            if m:
-                await interaction.channel.set_permissions(m, view_channel=False, send_messages=False)
+            d2 = ticket_data()
+            d2["tickets"].pop(key, None)
+            save_data(d2)
+        except Exception:
+            pass
+        try:
+            await interaction.channel.send("🔒 تم اغلاق التذكرة — بيتم حذف الروم كامل بعد 5 ثواني...")
+            await asyncio.sleep(5)
+            await interaction.channel.delete(reason="اغلاق تذكرة - حذف الروم كامل")
         except Exception:
             pass
 
@@ -869,7 +890,6 @@ class TicketControlView(discord.ui.View):
         return self.ticket_key if self.ticket_key != "0" else str(interaction.channel.id)
     @discord.ui.button(label="استلام التذكرة", emoji="✋", style=discord.ButtonStyle.success, custom_id="ticket_claim")
     async def claim(self, interaction, button):
-        if _already_seen(interaction): return
         d = ticket_data(); tk = d["tickets"].get(self._key(interaction))
         if not tk: await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True); return
         if tk.get("status") != "open": await safe_reply(interaction, "❌ هالتذكرة مقفلة.", ephemeral=True); return
@@ -885,8 +905,6 @@ class TicketControlView(discord.ui.View):
             await safe_reply(interaction, f"✅ انت مستلم هالتذكرة already.\n📊 **اجمالي نقاطك = {total}**", ephemeral=True)
     @discord.ui.button(label="قفل التذكرة", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="ticket_close")
     async def close(self, interaction, button):
-        if _already_seen(interaction):
-            return
         d = ticket_data()
         tk = d["tickets"].get(self._key(interaction))
         if not tk:
