@@ -704,11 +704,77 @@ GREETINGS = [
     ("شخبارك", "بخير الحمدلله، وانت شخبارك؟ 🔥"),
 ]
 
+
+# ---------- سوالف مع البوت: اسأله اي سؤال يجاوب ----------
+import re as _re
+_last_chat = {}
+CHAT_JOKES = [
+    "واحد دخل سيرفر BLACK CITY قال للادمن: ابي اصير غني! قال له: روح افتح تذكرة شراء 😂",
+    "ليش الكمبيوتر راح للدكتور؟ لأنه حس انه معلق 😂💻",
+    "واحد قال لخويه: وش رايك فيني؟ قال: انت مثل البوت، ما تنام 😂",
+]
+def get_chat_reply(text, author_name):
+    """يجاوب على اي سؤال / اي كلام - بدون قائمة اسئلة محددة. يقرا كلامك نفسه ويجاوب عليه."""
+    s = text.strip()
+    low = s.lower()
+    if s.startswith("/") or s.startswith("!"):
+        return None
+    if low.startswith("السلام") or low == "سلام عليكم":
+        return None
+    # شيل المنشن من النص عشان يصير الكلام نظيف
+    clean_q = s
+    for w in ["@BLACK CITY", "@black city", "BLACK CITY", "بلاك سيتي", "يا بوت", "بوت"]:
+        clean_q = clean_q.replace(w, "").replace(w.lower(), "").strip()
+    if not clean_q:
+        clean_q = s
+    def has(*words):
+        return any(w in low for w in words)
+    # مواضيع السيرفر فقط كدليل - مو اسئلة محددة: اذا ذكر كلمة هوية/بنك/تذكرة نعطيه الطريقة
+    if has("هوية", "شخصية"):
+        return f"عن الهوية يا {author_name} 👤\nانت قلت: **{clean_q}**\nالطريقة: روح روم الهويات > انشاء هوية > اختر شخصية 1 او 2 > عب الاسم (اسمين) + العمر (رقمين) + المدينة + رقم الهوية (4 ارقام) وبيجيك 1,000 $.\nاذا تبي شي ثاني في الهوية قل لي، انا اجاوب على اي شي."
+    if has("بنك", "حساب", "فلوس", "رصيد", "iban"):
+        return f"عن البنك يا {author_name} 🏦\nانت قلت: **{clean_q}**\nالطريقة: بعد الهوية روح روم البنك > انشاء حساب بنكي > اختر شخصيتك، بيطلع لك IBAN يبدأ بـ SA وتقدر تودع وتسحب وتحول.\nاسألني اي شي ثاني عن البنك وانا اجاوبك."
+    if has("تذكرة", "تكت", "شكوى", "شراء", "اشتري", "اداري", "لاعب"):
+        return f"عن التكتات يا {author_name} 🎫\nانت قلت: **{clean_q}**\nالطريقة: روح روم التكتات واختر النوع (استفسار / شراء / شكوى) وعب التفاصيل والادارة بترد عليك.\nواذا سؤالك شي ثاني قل لي واجاوبك."
+    if has("سيرفر", "مدينة", "بلاك"):
+        return f"عن السيرفر يا {author_name} 🏙️\nانت قلت: **{clean_q}**\nهذا BLACK CITY - مدينة رول بلاي كاملة: هويات وبنك وتكتات.\nاسألني اي شي عن المدينة واجاوبك."
+    # اي سؤال / اي كلام ثاني: يجاوب عليه من كلامك نفسه - مو من قائمة
+    return random.choice([
+        f"وصلني كلامك يا {author_name} 👀\nانت قلت: **{clean_q}**\nرايي في هالموضوع: كلامك منطقي، واذا تبي جواب رسمي عن السيرفر افتح تذكرة، واذا سواليف كمل معي واسألني اي شي ثاني!",
+        f"سؤالك واضح 😎\n**{clean_q}**\nجوابي: انا اشوف انك تفكر صح، علمني تفاصيل اكثر عن وش تقصد بالضبط عشان اجاوبك ادق، ولا اسألني سؤال ثاني!",
+        f"هممم 🤔 خليني افكر في اللي قلته...\n**{clean_q}**\nاللي فهمته منك كذا، واذا تقصد شي ثاني وضح لي بكلامك وانا اجاوبك على طول، انا هنا اسولف معك مو بس اجاوب اسئلة محفوظة.",
+        f"ايوه سمعتك يا {author_name} 🔥\n**{clean_q}**\nكمل، انا معك، وش رايك انت في هالموضوع؟ واسألني اي سؤال بعده، اي سؤال يخطر في بالك اجاوبه.",
+    ])
+
 @bot.event
 async def on_message(message):
     # لا يرد على نفسه ولا على البوتات
     if message.author.bot:
         return
+    # سوالف: اذا تكلمه او تسأله يجاوب (منشن او سؤال مباشر)
+    try:
+        _is_dm = message.guild is None
+        _mentioned = (bot.user in message.mentions) if bot.user else False
+        # المنشن احيانا يكون رتبة مو يوزر، او يكتبون اسم البوت كتابة
+        if message.role_mentions:
+            _mentioned = True
+        if "black city" in _txt.lower() or "بلاك سيتي" in _txt.lower():
+            _mentioned = True
+        _txt = message.content.strip()
+        _low = _txt.lower()
+        # يرد على اي سؤال: منشن، خاص، يبدأ بـ بوت، او ينتهي ب ؟ / ؟، او يبدأ بكلمة سؤال
+        _is_question = _txt.endswith("؟") or _txt.endswith("?") or any(_low.startswith(w) for w in ["وش", "شو ", "شسم", "ليش", "ليه", "كيف", "متى", "وين", "من ", "هل ", "كم ", "ايش", "شفيك", "وش رايك"])
+        _talking = _is_dm or _mentioned or _txt.startswith("بوت") or _txt.startswith("يا بوت") or _txt.startswith("يا بلاك") or _is_question or any(w in _low for w in ["شسمك", "وش اسمك", "من انت", "منو انت", "شلونك", "كيف حالك", "وش تسوي", "تحبني", "من صنعك", "نكتة", "كيف انشئ", "كيف اسوي", "كيف افتح", "ابي فلوس", "وش السيرفر", "وش بلاك"])
+        if _talking and len(_txt) <= 200:
+            _ckey = message.author.id
+            _now = _gtime.time()
+            if _now - _last_chat.get(_ckey, 0) >= 2:
+                _last_chat[_ckey] = _now
+                _reply = get_chat_reply(_txt, message.author.display_name)
+                if _reply:
+                    await message.channel.send(_reply)
+    except Exception:
+        pass
     # مهم: عشان اوامر ! تشتغل مع الرد التلقائي
     # تحقق من السلام - بس رسالة قصيرة فيها سلام، مو اي رسالة فيها كلمة سلام
     text = message.content.strip().lower()
@@ -909,8 +975,19 @@ class TicketControlView(discord.ui.View):
             await safe_reply(interaction, f"✅ انت مستلم هالتذكرة already.\n📊 **اجمالي نقاطك = {total}**", ephemeral=True)
     @discord.ui.button(label="قفل التذكرة", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="ticket_close")
     async def close(self, interaction, button):
+        # القفل للاداري بس: ادمن السيرفر او رتبة الرقابة والتفتيش او رتبة بنك المدينة او مستلم التذكرة
+        is_admin = (
+            interaction.user.guild_permissions.administrator
+            or has_role(interaction.user, TICKET_ADMIN_ROLE_ID)
+            or has_role(interaction.user, BANK_ADMIN_ROLE_ID)
+        )
         d = ticket_data()
         tk = d["tickets"].get(self._key(interaction))
+        if tk and tk.get("handler") == interaction.user.id:
+            is_admin = True
+        if not is_admin:
+            await safe_reply(interaction, "❌ **القفل للاداري بس.**\nصاحب التذكرة ما يقدر يقفلها، الاداري هو اللي يقفلها بعد ما يخلص خدمتك.", ephemeral=True)
+            return
         if not tk:
             await safe_reply(interaction, "❌ هالتذكرة مو مسجلة.", ephemeral=True)
             return
